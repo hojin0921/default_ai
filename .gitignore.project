@@ -1,6 +1,8 @@
 # Copied-project gitignore (applied by scripts/new_project.py).
 # AI/agent tooling stays local — do not commit to your product repo.
 .gitignore.project
+.vscode/settings.json.project
+.vscode/settings.json
 
 # Secrets and local env
 .env

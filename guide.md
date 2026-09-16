@@ -314,6 +314,7 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 - **폴더가 없으면 생성**, **있으면 그 안에** 템플릿 복사 (이전 실패로 일부만 있어도 재실행 가능)  
 - `.git` · `guide.md` · `.cursor/gate.json`(템플릿 개발 상태) 제외하고 복사  
 - **`.gitignore.project` → `.gitignore`** 로 교체 (AI·gate 파일은 git 제외, `src/` · `docs/` 등만 커밋)  
+- **`.vscode/settings.json.project` → `.vscode/settings.json`** 로 교체 (Cursor 왼쪽 탐색기에서 AI 파일 숨김). 적용 후 **창 새로고침** (`Cmd+Shift+P` → `Developer: Reload Window`)  
 - `git init` → 훅 설치 → gate status 까지 자동 실행  
 
 ### 클론만 한 경우 (한 번)
@@ -347,6 +348,7 @@ rsync -a --exclude='.git' --exclude='guide.md' --exclude='.cursor/gate.json' \
   /path/to/default_ai/ /path/to/my-new-project/
 cd /path/to/my-new-project
 cp .gitignore.project .gitignore   # AI 파일(.cursor/, AGENTS.md 등) git 제외
+mkdir -p .vscode && cp .vscode/settings.json.project .vscode/settings.json   # 탐색기 숨김
 git init
 ./scripts/install-hooks.sh
 ./scripts/gate.sh status
@@ -356,11 +358,13 @@ git init
 
 1. 템플릿 폴더 내용을 새 폴더에 복사한다.  
 2. **제외:** `.git` 폴더 · `guide.md` · `.cursor/gate.json`  
-3. 새 폴더에서 `.gitignore.project` 를 `.gitignore` 로 복사 (AI·gate 파일 git 제외)  
+3. 새 폴더에서 `.gitignore.project` → `.gitignore`, `.vscode/settings.json.project` → `.vscode/settings.json` 복사  
 4. 새 폴더에서:
 
 ```powershell
 Copy-Item .gitignore.project .gitignore
+New-Item -ItemType Directory -Force .vscode | Out-Null
+Copy-Item .vscode/settings.json.project .vscode/settings.json
 git init
 .\scripts\install-hooks.ps1
 .\scripts\gate.cmd status

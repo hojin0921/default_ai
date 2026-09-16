@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -76,6 +77,18 @@ def _update_hooks_json(python_cmd: str) -> None:
     HOOKS_JSON.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def _apply_vscode_explorer_settings() -> None:
+    src = ROOT / ".vscode" / "settings.json.project"
+    dest = ROOT / ".vscode" / "settings.json"
+    if not src.is_file():
+        return
+    if dest.is_file():
+        return
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, dest)
+    print("Explorer: .vscode/settings.json (AI files hidden in sidebar)")
+
+
 def _update_claude_settings(python_cmd: str) -> None:
     path = ROOT / ".claude" / "settings.json"
     if not path.parent.is_dir():
@@ -129,6 +142,7 @@ def main() -> int:
 
     _update_hooks_json(python_cmd)
     _update_claude_settings(python_cmd)
+    _apply_vscode_explorer_settings()
 
     print("Installed: core.hooksPath=.githooks")
     print(f"Python for hooks: {python_cmd}")

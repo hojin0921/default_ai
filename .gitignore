@@ -6,6 +6,9 @@
 .env.local
 .env.*.local
 
+# Local workspace UI (copy from .vscode/settings.json.project)
+.vscode/settings.json
+
 # Dependencies / build (fill per project)
 node_modules/
 dist/

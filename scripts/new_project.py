@@ -18,6 +18,7 @@ from lib.python_exec import resolve_python_argv  # noqa: E402
 EXCLUDE_NAMES = frozenset({".git", "guide.md"})
 EXCLUDE_REL = frozenset({".cursor/gate.json"})
 PROJECT_GITIGNORE = ".gitignore.project"
+PROJECT_VSCODE_SETTINGS = Path(".vscode") / "settings.json.project"
 
 
 def expand_path(raw: str) -> Path:
@@ -49,6 +50,21 @@ def apply_project_gitignore(template_root: Path, dest: Path) -> None:
         return
     shutil.copy2(src, dest / ".gitignore")
     print(f"적용: {PROJECT_GITIGNORE} → .gitignore (AI 파일은 git 제외)")
+
+
+def apply_project_vscode_settings(template_root: Path, dest: Path) -> None:
+    """Hide AI tooling from Cursor/VS Code file explorer (workspace settings)."""
+    src = template_root / PROJECT_VSCODE_SETTINGS
+    if not src.is_file():
+        print(
+            f"경고: {PROJECT_VSCODE_SETTINGS} 없음 — 탐색기 숨김 설정을 건너뜁니다.",
+            file=sys.stderr,
+        )
+        return
+    target_dir = dest / ".vscode"
+    target_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(src, target_dir / "settings.json")
+    print(f"적용: {PROJECT_VSCODE_SETTINGS} → .vscode/settings.json (탐색기에서 AI 파일 숨김)")
 
 
 def copy_template(template_root: Path, dest: Path) -> None:
@@ -137,6 +153,7 @@ def main(argv: list[str]) -> int:
     print(f"복사 중 → {dest}")
     copy_template(ROOT, dest)
     apply_project_gitignore(ROOT, dest)
+    apply_project_vscode_settings(ROOT, dest)
 
     os.chdir(dest)
     print("")
