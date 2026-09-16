@@ -17,6 +17,7 @@ from lib.python_exec import resolve_python_argv  # noqa: E402
 
 EXCLUDE_NAMES = frozenset({".git", "guide.md"})
 EXCLUDE_REL = frozenset({".cursor/gate.json"})
+PROJECT_GITIGNORE = ".gitignore.project"
 
 
 def expand_path(raw: str) -> Path:
@@ -35,6 +36,19 @@ def should_exclude(src: Path, rel: Path) -> bool:
     if "__pycache__" in parts:
         return True
     return False
+
+
+def apply_project_gitignore(template_root: Path, dest: Path) -> None:
+    """Replace .gitignore with the copied-project variant (AI files stay local)."""
+    src = template_root / PROJECT_GITIGNORE
+    if not src.is_file():
+        print(
+            f"경고: {PROJECT_GITIGNORE} 없음 — 템플릿 .gitignore 를 그대로 둡니다.",
+            file=sys.stderr,
+        )
+        return
+    shutil.copy2(src, dest / ".gitignore")
+    print(f"적용: {PROJECT_GITIGNORE} → .gitignore (AI 파일은 git 제외)")
 
 
 def copy_template(template_root: Path, dest: Path) -> None:
@@ -122,6 +136,7 @@ def main(argv: list[str]) -> int:
     print("")
     print(f"복사 중 → {dest}")
     copy_template(ROOT, dest)
+    apply_project_gitignore(ROOT, dest)
 
     os.chdir(dest)
     print("")
@@ -151,6 +166,7 @@ def main(argv: list[str]) -> int:
   1. Cursor(또는 사용 도구)에서 위 폴더를 연다
   2. 사용법은 템플릿 guide.md — {ROOT / "guide.md"}
   3. Large 새 제품이면 Agent 채팅에서 킥오프(K1)부터. gate 켜기: {gate_hint}
+  4. git push 전 확인: AI 파일(.cursor/, AGENTS.md 등)은 .gitignore 로 제외됨. src/ · docs/ 만 커밋
 """
     )
     return 0

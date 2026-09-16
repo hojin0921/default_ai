@@ -98,5 +98,5 @@ Large: 채팅에서 Plan 승인(또는 동등하게 `./scripts/gate.sh on` → `
 
 ## 사람 가이드
 
-- 사용법 요약: 원본 템플릿 [`guide.md`](guide.md) (권장: `new-project` 스크립트 — `guide.md`·`.cursor/gate.json` 제외 복사)
+- 사용법 요약: 원본 템플릿 [`guide.md`](guide.md) (권장: `new-project` 스크립트 — `guide.md`·`.cursor/gate.json` 제외 복사, `.gitignore.project` → `.gitignore` 로 AI 파일 git 제외)
 - 프롬프트·게이트 상세: `docs/ai/agent-workflow.md`
