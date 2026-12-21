@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from lib.phase_gate import gate_path, load_gate, mirror_path, save_gate  # noqa: E402
 from lib.python_exec import python_command_string, resolve_python_argv  # noqa: E402
 
 HOOKS_JSON = ROOT / ".cursor" / "hooks.json"
@@ -34,7 +35,7 @@ def _update_hooks_json(python_cmd: str) -> None:
         return
 
     def hook_cmd(name: str) -> str:
-        return f"{python_cmd} scripts/cursor_hook.py {name}"
+        return f"{python_cmd} -I scripts/cursor_hook.py {name}"  # -I: no PYTHONPATH/user site
 
     data = {
         "version": 1,
@@ -93,7 +94,7 @@ def _update_claude_settings(python_cmd: str) -> None:
     path = ROOT / ".claude" / "settings.json"
     if not path.parent.is_dir():
         return
-    handoff_cmd = f"{python_cmd} scripts/handoff_session_context.py --format claude-json"
+    handoff_cmd = f"{python_cmd} -I scripts/handoff_session_context.py --format claude-json"
     data = {
         "hooks": {
             "SessionStart": [
@@ -110,6 +111,24 @@ def _update_claude_settings(python_cmd: str) -> None:
         }
     }
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def _sync_gate_state() -> None:
+    """Create gate.json + mirror, migrate a tracked gate.json, or refresh the view.
+
+    Never resets an existing mirror (that would switch the gate off) and never
+    rewrites unreadable state (load_gate fails closed until a human runs gate.sh).
+    """
+    gate = load_gate(ROOT)
+    if gate.get("_source") == "fail_closed":
+        print("Gate: state unreadable; left as is (fail-closed). Run ./scripts/gate.sh status")
+        return
+    mirror = mirror_path(ROOT)
+    missing_view = not gate_path(ROOT).is_file()
+    missing_mirror = mirror is not None and not mirror.is_file()
+    if missing_view or missing_mirror or gate.get("_source") == "mirror":
+        save_gate(gate, ROOT)
+        print(f"Gate: synced .cursor/gate.json and mirror ({mirror or 'no git: file only'})")
 
 
 def main() -> int:
@@ -140,6 +159,7 @@ def main() -> int:
         if path.is_file():
             _chmod_exec(path)
 
+    _sync_gate_state()
     _update_hooks_json(python_cmd)
     _update_claude_settings(python_cmd)
     _apply_vscode_explorer_settings()

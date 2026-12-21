@@ -1,21 +1,44 @@
 #!/usr/bin/env python3
 """Exit 0 if commit allowed, else 1 with message. Used by phase-gate-check.sh / pre-commit."""
 
-from __future__ import annotations
-
+import os
 import sys
-from pathlib import Path
+
+# scripts/ is never on sys.path (also not via PYTHONPATH=scripts): a planted scripts/json.py
+# or scripts/_winapi/ cannot shadow any module. Only scripts/lib is loaded, as package `lib`.
+# No `from __future__` above: it would be imported first.
+_SCRIPTS = os.path.dirname(os.path.realpath(__file__))
+sys.path[:] = [p for p in sys.path if os.path.realpath(p or os.curdir) != _SCRIPTS]
+
+import importlib.util  # noqa: E402
+
+_LIB = os.path.join(_SCRIPTS, "lib")
+_spec = importlib.util.spec_from_file_location(
+    "lib", os.path.join(_LIB, "__init__.py"), submodule_search_locations=[_LIB]
+)
+sys.modules["lib"] = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sys.modules["lib"])
+
+from pathlib import Path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
 
-from lib.phase_gate import can_commit, find_repo_root, gate_cli_hint, load_gate  # noqa: E402
+from lib.phase_gate import (  # noqa: E402
+    can_commit,
+    find_repo_root,
+    gate_cli_hint,
+    gate_source_warning,
+    load_gate,
+)
 
 
 def main() -> int:
-    gate = load_gate(find_repo_root(ROOT))
+    root = find_repo_root(ROOT)
+    gate = load_gate(root)
     if can_commit(gate):
         return 0
+    if gate.get("_source") == "fail_closed":
+        print(gate_source_warning(gate, root), file=sys.stderr)
     print(
         "phase-gate: commit blocked.\n"
         f"  enabled={gate.get('enabled')} plan_approved={gate.get('plan_approved')} "

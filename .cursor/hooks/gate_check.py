@@ -1,14 +1,28 @@
 #!/usr/bin/env python3
-"""Cursor hook: gate code writes, git commit, and direct gate.json shell edits."""
+"""Cursor hook: gate code writes, git commit, gate.json/mirror edits, and gate tooling edits."""
 
-from __future__ import annotations
-
-import json
+import os
 import sys
-from pathlib import Path
+
+# scripts/ is never on sys.path (also not via PYTHONPATH=scripts): a planted scripts/json.py
+# or scripts/_winapi/ cannot shadow any module. Only scripts/lib is loaded, as package `lib`.
+# No `from __future__` above: it would be imported first.
+_SCRIPTS = os.path.realpath(os.path.join(os.path.dirname(__file__), "..", "..", "scripts"))
+sys.path[:] = [p for p in sys.path if os.path.realpath(p or os.curdir) != _SCRIPTS]
+
+import importlib.util  # noqa: E402
+
+_LIB = os.path.join(_SCRIPTS, "lib")
+_spec = importlib.util.spec_from_file_location(
+    "lib", os.path.join(_LIB, "__init__.py"), submodule_search_locations=[_LIB]
+)
+sys.modules["lib"] = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sys.modules["lib"])
+
+import json  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
 
 from lib.phase_gate import (  # noqa: E402
     allow,
@@ -22,10 +36,13 @@ from lib.phase_gate import (  # noqa: E402
     gate_cli_hint,
     is_code_path,
     is_gate_file,
+    is_gate_infra_path,
     load_gate,
     read_stdin_json,
+    shell_disables_gate,
     shell_is_git_commit,
     shell_mutates_gate,
+    shell_writes_code,
 )
 
 
@@ -49,13 +66,24 @@ def main() -> None:
     if not command:
         command = str(payload.get("command") or "")
 
-    if hook_event == "beforeShellExecution" or (tool == "Shell" and command):
+    if hook_event == "beforeShellExecution" or (tool in ("Shell", "Bash") and command):
         if shell_mutates_gate(command):
             emit(
                 deny(
-                    "phase-gate: do not edit .cursor/gate.json via shell. "
-                    f"After an explicit human chat choice, run {gate_cli_hint()} … "
+                    "phase-gate: do not edit .cursor/gate.json or its mirror (.git/phase-gate.json) "
+                    f"via shell. After an explicit human chat choice, run {gate_cli_hint()} … "
                     "(or ask the human to run the same command)."
+                )
+            )
+            return
+        if gate.get("enabled") and shell_disables_gate(command, root):
+            emit(
+                deny(
+                    "phase-gate: blocked while the gate is enabled: this shell command touches "
+                    "gate tooling (.githooks, .git/hooks, .git/config or git config writes, "
+                    ".cursor/hooks, anything under scripts/) or discards "
+                    "state (git stash, reset --hard, clean -x, "
+                    f"checkout/restore .). A human may run {gate_cli_hint()} off first."
                 )
             )
             return
@@ -75,6 +103,17 @@ def main() -> None:
                 )
             )
             return
+        code_path = shell_writes_code(command, root)
+        if code_path and not can_write_code(gate):
+            hint = code_write_block_hint(gate)
+            emit(
+                deny(
+                    f"phase-gate: shell write to code path blocked ({code_path}). "
+                    f"step={gate.get('step')}."
+                    + (f" Hint: {hint}" if hint else "")
+                )
+            )
+            return
         if hook_event == "beforeShellExecution":
             emit(allow())
             return
@@ -83,9 +122,19 @@ def main() -> None:
     if path and is_gate_file(path, root):
         emit(
             deny(
-                "phase-gate: Agent cannot modify .cursor/gate.json directly. "
+                "phase-gate: Agent cannot modify .cursor/gate.json or its mirror "
+                "(.git/phase-gate.json) directly. "
                 f"After an explicit human chat choice, run {gate_cli_hint()} … "
                 "(or human runs the same command)."
+            )
+        )
+        return
+
+    if path and gate.get("enabled") and is_gate_infra_path(path, root):
+        emit(
+            deny(
+                f"phase-gate: gate tooling is read-only while the gate is enabled ({path}). "
+                f"A human may run {gate_cli_hint()} off first."
             )
         )
         return

@@ -4,6 +4,5 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-export PYTHONPATH="${ROOT}/scripts${PYTHONPATH:+:$PYTHONPATH}"
 
-exec python3 "${ROOT}/scripts/install_hooks.py" "$@"
+exec python3 -I "${ROOT}/scripts/install_hooks.py" "$@"

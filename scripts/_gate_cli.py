@@ -1,14 +1,28 @@
 #!/usr/bin/env python3
 """CLI for scripts/gate.sh — human advances the phase gate."""
 
-from __future__ import annotations
-
-import json
+import os
 import sys
-from pathlib import Path
+
+# scripts/ is never on sys.path (also not via PYTHONPATH=scripts): a planted scripts/json.py
+# or scripts/_winapi/ cannot shadow any module. Only scripts/lib is loaded, as package `lib`.
+# No `from __future__` above: it would be imported first.
+_SCRIPTS = os.path.dirname(os.path.realpath(__file__))
+sys.path[:] = [p for p in sys.path if os.path.realpath(p or os.curdir) != _SCRIPTS]
+
+import importlib.util  # noqa: E402
+
+_LIB = os.path.join(_SCRIPTS, "lib")
+_spec = importlib.util.spec_from_file_location(
+    "lib", os.path.join(_LIB, "__init__.py"), submodule_search_locations=[_LIB]
+)
+sys.modules["lib"] = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(sys.modules["lib"])
+
+import json  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "scripts"))
 
 from lib.chat_handoff import (  # noqa: E402
     build_deeplink,
@@ -21,13 +35,14 @@ from lib.phase_gate import (  # noqa: E402
     VALID_STEPS,
     can_advance_to,
     find_repo_root,
+    gate_source_warning,
     load_gate,
     reset_phase_delivery_flags,
     save_gate,
 )
 
 
-def _emit_handoff_note(root, gate, *, reason: str, prev_phase: int | None = None) -> None:
+def _emit_handoff_note(root, gate, *, reason: str, prev_phase: "int | None" = None) -> None:
     path = write_handoff(root, gate, reason=reason, prev_phase=prev_phase)
     plan_rel = find_phase_plan(root)
     prompt = build_start_prompt(gate, plan_rel)
@@ -43,7 +58,7 @@ _ADVANCE_CHECK_STEPS = frozenset(
 )
 
 
-def main(argv: list[str]) -> int:
+def main(argv: "list[str]") -> int:
     root = find_repo_root(ROOT)
     if not argv:
         print("missing command", file=sys.stderr)
@@ -51,7 +66,11 @@ def main(argv: list[str]) -> int:
     cmd = argv[0]
 
     if cmd == "status":
-        print(json.dumps(load_gate(root), ensure_ascii=False, indent=2))
+        gate = load_gate(root)
+        warning = gate_source_warning(gate, root)
+        if warning:
+            print(warning, file=sys.stderr)
+        print(json.dumps(gate, ensure_ascii=False, indent=2))
         return 0
 
     gate = load_gate(root)

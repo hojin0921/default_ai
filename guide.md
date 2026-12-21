@@ -704,8 +704,14 @@ K1(질문 라운드)에서는 프론트·백·DB를 묻지 않는다.
 
 ## 4. Phase Gate — 채팅 선택 (기본) / 터미널 (동등)
 
-강제 검사의 진실 원천은 Plan Status가 아니라 **`.cursor/gate.json`** 이다.  
+강제 검사의 진실 원천은 Plan Status가 아니라 **게이트 상태 파일**(`.git/phase-gate.json` 미러, 보기용 `.cursor/gate.json`)이다.  
 전진 채널: **채팅에서 명시 선택 → AI가 `./scripts/gate.sh` 실행**, 또는 사람이 같은 명령을 터미널에서 실행.
+
+정확히는 `.git/phase-gate.json`(미러)이 원본이고 `.cursor/gate.json`은 보기용 사본이다(git 추적 안 함). 둘 다 `gate.sh`만 쓴다. 그래서 `git stash`·`checkout`·`reset`이나 `.cursor` 삭제로는 게이트가 꺼지지 않고, 미러가 깨지면 모두 잠긴 상태(fail-closed)가 되며 `gate.sh` 상태 변경 명령 하나로 복구된다. 게이트가 켜져 있으면 게이트 도구(`.githooks/`, `.git/hooks/`, `.git/config`와 `git config` 쓰기, `.cursor/hooks/`, `.cursor/hooks.json`, `scripts/` 아래 전부(새 파일·폴더 포함)) 수정도 막히므로, 도구를 고칠 때는 먼저 `gate.sh off`.  
+남은 위험(best-effort): 상대 `cd` 후 삭제(예: `cd .git; rm phase-*` → `cd .cursor; rm g*`), `$VAR`·백틱으로 만든 경로, 스크립트 파일을 거친 삭제는 탐지하지 못한다. Claude Code에는 이 PreToolUse 훅이 없어 pre-commit 검사만 적용된다.  
+**마이그레이션 (다른 PC에서 `gate.json` 추적 해제 커밋을 pull할 때):**
+- 그 PC의 `git status`에 `.cursor/gate.json`이 **M**(수정됨)이면 pull이 `would be overwritten by merge`로 실패한다. 순서: `cp .cursor/gate.json ~/gate.keep && git checkout -- .cursor/gate.json && git pull` → `cp ~/gate.keep .cursor/gate.json && ./scripts/install-hooks.sh` (그 상태로 미러가 만들어짐).
+- **M이 아니면** pull이 로컬 `gate.json`을 지운다 → `./scripts/install-hooks.sh` 후 `./scripts/gate.sh status`로 확인하고, 쓰던 중이었다면 `gate.sh`로 다시 설정.
 
 ### 4-1. 선택 UI 우선순위 (Agent)
 

@@ -7,5 +7,5 @@ if [[ -z "${ROOT}" ]]; then
   ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 fi
 
-export PYTHONPATH="${ROOT}/scripts${PYTHONPATH:+:$PYTHONPATH}"
-exec python3 "${ROOT}/scripts/_phase_gate_check.py"
+# -I: ignore PYTHONPATH/user site and keep scripts/ off sys.path (no planted sitecustomize etc.).
+exec python3 -I "${ROOT}/scripts/_phase_gate_check.py"

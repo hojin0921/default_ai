@@ -4,6 +4,6 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
-export PYTHONPATH="${ROOT}/scripts${PYTHONPATH:+:$PYTHONPATH}"
 
-exec python3 "${ROOT}/scripts/_phase_gate_check.py"
+# -I: ignore PYTHONPATH/user site and keep scripts/ off sys.path.
+exec python3 -I "${ROOT}/scripts/_phase_gate_check.py"

@@ -4,7 +4,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-export PYTHONPATH="${ROOT}/scripts${PYTHONPATH:+:$PYTHONPATH}"
 PY="${ROOT}/scripts/_gate_cli.py"
 
 usage() {
@@ -39,4 +38,5 @@ if [[ $# -lt 1 ]]; then
   exit 1
 fi
 
-exec python3 "$PY" "$@"
+# -I: ignore PYTHONPATH/user site and keep scripts/ off sys.path.
+exec python3 -I "$PY" "$@"

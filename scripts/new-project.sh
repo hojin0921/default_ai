@@ -6,5 +6,4 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-export PYTHONPATH="${ROOT}/scripts${PYTHONPATH:+:$PYTHONPATH}"
-exec python3 "${ROOT}/scripts/new_project.py" "$@"
+exec python3 -I "${ROOT}/scripts/new_project.py" "$@"

@@ -201,6 +201,7 @@ AskQuestion: `Phase N을 직접 플레이해 보신 결과는 어떤가요?`
 | Small로 해제 | `./scripts/gate.sh off` |
 
 강제 검사 원천은 Plan Status가 아니라 `.cursor/gate.json`.
+(원본은 `.git/phase-gate.json` 미러, `gate.json`은 보기용·git 미추적. 게이트 on 동안 게이트 도구 파일 수정 금지 → `gate.sh off` 후.)
 
 ## 프로젝트 킥오프
 

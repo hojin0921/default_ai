@@ -3,25 +3,25 @@
   "hooks": {
     "sessionStart": [
       {
-        "command": "python3 scripts/cursor_hook.py session_start",
+        "command": "python3 -I scripts/cursor_hook.py session_start",
         "timeout": 10
       }
     ],
     "preToolUse": [
       {
-        "command": "python3 scripts/cursor_hook.py protect_gate",
+        "command": "python3 -I scripts/cursor_hook.py protect_gate",
         "matcher": "Write|StrReplace|Delete",
         "failClosed": true,
         "timeout": 10
       },
       {
-        "command": "python3 scripts/cursor_hook.py gate_check",
+        "command": "python3 -I scripts/cursor_hook.py gate_check",
         "matcher": "Write|StrReplace|Delete",
         "failClosed": true,
         "timeout": 10
       },
       {
-        "command": "python3 scripts/cursor_hook.py gate_check",
+        "command": "python3 -I scripts/cursor_hook.py gate_check",
         "matcher": "Shell",
         "failClosed": true,
         "timeout": 10
@@ -29,7 +29,7 @@
     ],
     "beforeShellExecution": [
       {
-        "command": "python3 scripts/cursor_hook.py gate_check",
+        "command": "python3 -I scripts/cursor_hook.py gate_check",
         "failClosed": true,
         "timeout": 10
       }
