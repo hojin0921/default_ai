@@ -50,6 +50,8 @@ description: >-
 
 On **재점검** / **최종 재점검**, re-check prior Critical/High locations from the last findings table.
 
+The rounds above are for **Large** tasks. **Small/Medium** (see `delivery-phase` § Task size): one scan (`1차`) only; if `보류`, one `재점검` after the fix. No `2차` / `최종 재점검`.
+
 ## Quality bar
 
 A security review packet a developer can act on without re-running the scan.

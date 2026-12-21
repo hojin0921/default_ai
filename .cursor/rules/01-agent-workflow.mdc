@@ -17,8 +17,10 @@ Phase 0 ≠ Delivery Phase. 제품 개발 Phase는 1부터.
 
 ## Task Size
 
-- **Small**: Implement → Verify (긴 Plan 금지)
-- **Medium**: Explore → (짧은 Plan) → Implement → Verify
+크기별 단계·에이전트·보안 횟수·승인의 기준은 `delivery-phase` Skill § Task size (원문). 요약:
+
+- **Small**: Implement → Verify. spawn 없음, 보안은 민감 변경일 때만 1회, 승인 1회 (긴 Plan 금지)
+- **Medium**: Explore → 짧은 Plan → Implement → Verify. architect → dev → qa ∥ security(1회), PM 검수·Review 없음, 승인 2회
 - **Large / 프로젝트 킥오프**:
   1) 킥오프 K1 질문 → K2 전체 설계 합의 → K3 docs → K4 Phase Plan Draft → **사람 승인**
   2) 각 Delivery Phase는 아래 **6단계**를 순서대로 (특히 Phase 1 필수)

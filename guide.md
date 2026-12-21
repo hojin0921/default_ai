@@ -55,8 +55,10 @@ flowchart TB
 | 크기 | 흐름 |
 |------|------|
 | **Large / 킥오프** | 위 그림 전체 |
-| **Medium** | Explore → 짧은 Plan → Implement → Verify(보안 포함) |
-| **Small** | Implement → Verify(보안 포함) |
+| **Medium** | Explore → 짧은 Plan → Implement → Verify (에이전트 4개 안팎, 보안 1회, 승인 2회) |
+| **Small** | Implement → Verify (에이전트 없음, 민감 변경일 때만 보안 1회, 승인 1회) |
+
+크기 기준·세부는 `delivery-phase` Skill § Task size. 작업 중 크기가 커지면 AI가 멈추고 올릴지 묻습니다.
 
 ---
 

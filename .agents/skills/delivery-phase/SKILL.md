@@ -1,10 +1,11 @@
 ---
 name: delivery-phase
 description: >-
-  Runs one Delivery Phase using the fixed 6 steps Explore→Document→Plan→
-  Implement→Verify→Review with User Test Guide. Use when the user approves a
-  plan, asks to start or continue a Phase, advance a step, or says explore /
-  document / plan / implement / verify / review for the current Phase.
+  Runs one Delivery Phase sized by task: Small (Implement→Verify), Medium
+  (short Explore/Plan→Implement→Verify), Large (fixed 6 steps Explore→Document→
+  Plan→Implement→Verify→Review) with User Test Guide. Use when the user approves
+  a plan, asks to start or continue a Phase or task, advance a step, or says
+  explore / document / plan / implement / verify / review.
 ---
 
 # Delivery Phase (6 steps)
@@ -16,7 +17,29 @@ Work **only the current Phase** and **only the current step**. Do not start the 
 At the start of each reply for this Phase work, state the active role line, e.g.
 `역할: 시니어 설계` (orchestrator: which specialist you launched).
 
-You are the **orchestrator**. Do **not** write specialist artifacts yourself.
+You are the **orchestrator**. Do **not** write specialist artifacts yourself (Small 예외: 아래 Task size).
+
+### Task size (먼저 판정 · 원문은 여기)
+
+작업을 시작하는 첫 응답에 `크기: Small | Medium | Large — <이유 한 줄>`을 쓴다. 사람이 바꾸면 그 크기를 따른다. 아래 표가 크기별 단계·에이전트·보안·승인의 **유일한 기준**이다. 다른 문서(AGENTS.md, CLAUDE.md, guide.md 등)는 이 표를 요약만 한다.
+
+| | **Small** | **Medium** | **Large** (킥오프·Phase Plan) |
+|---|---|---|---|
+| 기준 | 파일 1–3개, 기존 패턴 안의 수정·버그 픽스. 새 dependency·스키마·auth·공개 API 변경 없음 | 기능 하나, 여러 파일. 영향 범위가 한 모듈/화면 안 | 새 제품·여러 기능·여러 Phase, 또는 스키마·auth·아키텍처 변경 |
+| 단계 | Implement → Verify | Explore(짧게) → Plan(짧게) → Implement → Verify | 6단계 전부 (아래 Role map) |
+| 에이전트 | spawn 없음. 오케스트레이터가 `senior-dev` → `senior-qa` Skill 기준으로 직접 수행 | `senior-architect`(Explore+짧은 Plan) → (UI면 `senior-design` 짧은 스펙) → `senior-dev` → `senior-qa` ∥ `senior-security` **병렬** | Role map 그대로 |
+| PM 설계 검수 | 없음 | 없음 (사람이 Plan 확인) | 필수 |
+| 보안 | 보안 민감 변경(auth·secret·입력 처리·파일/쉘·dependency·설정)일 때만 `senior-security` **1회** | `senior-security` **1회**. 보류면 `senior-dev` 수정 → 재점검 1회 | 이중·최종 재점검 (§ Security review) |
+| Review 단계 | 없음 | 없음 | 있음 |
+| 사람 승인 | 결과 확인 1회 | Plan 1회 + 결과 확인 1회 | approve-* 전부 |
+| gate | `off` 권장 | `off` 권장 | `on` |
+
+- **승격:** 작업 중 기준을 넘으면(파일 수 초과, auth·스키마 변경 발견 등) 멈추고 `크기 올림: Small → Medium — <이유>`를 알린 뒤 사람이 고르게 한다. 몰래 키우거나 줄이지 않는다.
+- **공통 유지:** Stack pick(첫 앱 코드 전), 관련 테스트 실행, 직접 확인 가이드, secret 금지는 크기와 무관하게 지킨다.
+- gate `on`이면 크기와 무관하게 approve-* 훅이 적용된다. Small/Medium을 빠르게 하려면 사람이 `gate.sh off`를 고른다.
+- Small/Medium의 직접 확인 가이드는 짧게(실행·확인·기대 3줄)도 된다.
+
+이하 Role map·Explore design review·Security review 이중·최종 재점검·Specialist gate map은 **Large** 기준이다.
 
 ### Role map (launch this agent)
 
@@ -44,7 +67,7 @@ You are the **orchestrator**. Do **not** write specialist artifacts yourself.
 
 Fail: writing plan body, visual spec, app code, or UTG as the orchestrator without launching the specialist (or Isolation Pass).
 
-### Mandatory specialist ownership (건너뛰기 금지)
+### Mandatory specialist ownership (Large · 건너뛰기 금지)
 
 오케스트레이터는 **Role map의 담당 에이전트만** 해당 산출물을 쓴다. spawn이 없어도 **Isolation Pass**로 동일 역할을 수행한다. “빠르게” 한 에이전트가 기획·디자인·개발·QA를 섞으면 **실패**.
 
@@ -75,9 +98,9 @@ Fail: writing plan body, visual spec, app code, or UTG as the orchestrator witho
 **Implement 승인 (채팅 ④-1):** gate enabled일 때 순서 고정:  
 `approve-plan-body` → (UI면 `phase-ui true` + `senior-design` + `approve-design-spec`) → `advance implement` → Stack pick → **`senior-dev` only**.
 
-**Small/Medium:** gate `off`일 때도 **새 UI/코드**면 해당 역할 Isolation Pass 필수. gate `on`이면 동일 approve-* 적용.
+**Small/Medium:** § Task size 표를 따른다 (Small은 spawn 없음, Medium은 표의 에이전트만). gate `on`이면 동일 approve-* 적용.
 
-**Anti-pattern (실패):** CreatePlan 후 바로 `src/` 작성. Explore/Document/Plan·전문 에이전트·approve-* 생략. **Explore에서 architect만 하고 PM 설계 검수 생략.** **코드 Phase Verify에서 `senior-security` 생략.**
+**Anti-pattern (실패 · Large):** CreatePlan 후 바로 `src/` 작성. Explore/Document/Plan·전문 에이전트·approve-* 생략. **Explore에서 architect만 하고 PM 설계 검수 생략.** **코드 Phase Verify에서 `senior-security` 생략.**
 
 ### Explore design review (required · PM after architect)
 
@@ -174,7 +197,7 @@ flowchart TB
 - **생략:** `## 보안 점검 생략` + 이유
 - 라운드 끝: **`## 보안 점검 완료`** + **차수** + findings + verdict
 
-Small/Medium도 코드 Phase면 **동일** 이중·최종 재점검.
+이중·최종 재점검은 **Large만**. Small/Medium 보안 횟수는 § Task size 표.
 
 ### Specialist gate map (enabled · Delivery Phase)
 
