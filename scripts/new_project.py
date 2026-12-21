@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -15,8 +16,22 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from lib.python_exec import resolve_python_argv  # noqa: E402
 
-EXCLUDE_NAMES = frozenset({".git", "guide.md"})
-EXCLUDE_REL = frozenset({".cursor/gate.json"})
+EXCLUDE_NAMES = frozenset({".git", "guide.md", ".project-skeleton"})
+# Blank docs for a new project (template's own docs/ describe the template itself).
+SKELETON_DIR = ".project-skeleton"
+# Template's own working state: never carry into a new product.
+EXCLUDE_REL = frozenset(
+    {
+        ".cursor/gate.json",
+        ".cursor/handoff.md",
+        ".vscode/settings.json",  # regenerated from settings.json.project
+        ".env",
+        ".env.local",
+    }
+)
+PLANS_REL = (".cursor", "plans")
+# Only blank templates are copied from .cursor/plans/ (template dev plans stay here).
+PLANS_KEEP = frozenset({".gitkeep", "_template.md", "_design-template.md"})
 PROJECT_GITIGNORE = ".gitignore.project"
 PROJECT_VSCODE_SETTINGS = Path(".vscode") / "settings.json.project"
 
@@ -34,6 +49,18 @@ def should_exclude(src: Path, rel: Path) -> bool:
     rel_posix = rel.as_posix()
     if rel_posix in EXCLUDE_REL:
         return True
+    if len(parts) == 1 and parts[0].startswith(".env.") and parts[0].endswith(".local"):
+        return True
+    if len(parts) == 3 and parts[:2] == PLANS_REL and parts[2] not in PLANS_KEEP:
+        return True
+    if parts[:1] == ("docs",):
+        # Template-specific docs: replaced by the skeleton, and template ADRs never copied.
+        if (ROOT / SKELETON_DIR / rel).is_file():
+            return True
+        if len(parts) == 3 and parts[1] == "decisions" and re.match(r"\d{3}-.*\.md$", parts[2]):
+            return True
+    if parts and parts[-1] == ".DS_Store":
+        return True
     if "__pycache__" in parts:
         return True
     return False
@@ -50,6 +77,21 @@ def apply_project_gitignore(template_root: Path, dest: Path) -> None:
         return
     shutil.copy2(src, dest / ".gitignore")
     print(f"적용: {PROJECT_GITIGNORE} → .gitignore (AI 파일은 git 제외)")
+
+
+def apply_project_docs(template_root: Path, dest: Path) -> None:
+    """Write blank docs skeletons. Existing files in dest are kept (no overwrite)."""
+    src_root = template_root / SKELETON_DIR / "docs"
+    if not src_root.is_dir():
+        print(f"경고: {SKELETON_DIR}/docs 없음 — docs 빈 양식을 건너뜁니다.", file=sys.stderr)
+        return
+    for src in sorted(src_root.rglob("*.md")):
+        target = dest / "docs" / src.relative_to(src_root)
+        if target.exists():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+    print(f"적용: {SKELETON_DIR}/docs → docs/ (빈 양식, 기존 파일은 유지)")
 
 
 def apply_project_vscode_settings(template_root: Path, dest: Path) -> None:
@@ -153,6 +195,7 @@ def main(argv: list[str]) -> int:
     print(f"복사 중 → {dest}")
     copy_template(ROOT, dest)
     apply_project_gitignore(ROOT, dest)
+    apply_project_docs(ROOT, dest)
     apply_project_vscode_settings(ROOT, dest)
 
     os.chdir(dest)
