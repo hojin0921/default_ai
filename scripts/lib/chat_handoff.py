@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -164,11 +165,38 @@ def write_handoff(
     return path
 
 
+def _handoff_snapshot(text: str) -> tuple[int | None, str | None]:
+    """(phase, step) recorded in handoff.md's Gate snapshot."""
+    phase = re.search(r"^- Phase: \*\*(\d+)\*\*", text, re.M)
+    step = re.search(r"^- Step: \*\*([a-z_]+)\*\*", text, re.M)
+    return (int(phase.group(1)) if phase else None, step.group(1) if step else None)
+
+
 def read_handoff_for_session(root: Path, gate: dict[str, Any]) -> str | None:
-    """Compact context for sessionStart hook."""
+    """Compact context for sessionStart hook. Stale handoff (gate moved on) is not injected."""
     path = handoff_path(root)
     if path.is_file():
         text = path.read_text(encoding="utf-8")
+        h_phase, h_step = _handoff_snapshot(text)
+        g_phase = int(gate.get("phase") or 1)
+        g_step = str(gate.get("step") or "explore")
+        if not gate.get("enabled"):
+            return (
+                "Note: `.cursor/handoff.md` exists but the phase gate is off "
+                "(Small/Medium mode). Ignore its Start prompt; follow the user's request."
+            )
+        if h_phase is not None and h_phase != g_phase:
+            return (
+                f"Note: `.cursor/handoff.md` is stale (handoff Phase {h_phase}, "
+                f"gate Phase {g_phase} step={g_step}). Do not follow its Start prompt; "
+                "read `.cursor/gate.json` and the Phase Plan, or run `./scripts/gate.sh handoff`."
+            )
+        step_note = (
+            f"Gate has moved on: current step is **{g_step}** (handoff says {h_step}). "
+            "Continue from the gate step, not the Start prompt's step."
+            if h_step and h_step != g_step
+            else ""
+        )
         # Keep hook payload small: snapshot + start prompt block
         parts: list[str] = [
             "## Chat handoff (auto-injected at session start)",
@@ -183,6 +211,9 @@ def read_handoff_for_session(root: Path, gate: dict[str, Any]) -> str | None:
                 parts.append(header.replace("## ", "### "))
                 parts.append(chunk)
                 parts.append("")
+        if step_note:
+            parts.append(step_note)
+            parts.append("")
         parts.append("Full handoff: `@.cursor/handoff.md` · gate: `@.cursor/gate.json`")
         return "\n".join(parts).strip()
 
