@@ -131,14 +131,14 @@ flowchart TB
 ### Security review (required · `senior-security`)
 
 코드·설정이 바뀐 Delivery Phase마다 **시니어 보안**이 점검한다. 오케스트레이터가 대신 쓰면 **실패**.  
-**`approve-verify` / Human Verify 전** 아래 **이중·최종 재점검**을 **끝까지** 거쳐 **최종 재점검 통과**해야 한다. 1차만 통과하고 끝내면 **실패**.
+**(Large)** **`approve-verify` / Human Verify 전** 아래 **이중·최종 재점검**을 **끝까지** 거쳐 **최종 재점검 통과**해야 한다. 1차만 통과하고 끝내면 **실패**.
 
 | 시점 | Diff scope | Skip |
 |------|------------|------|
 | **5 Verify** (매 코드 Phase) | Phase diff | docs-only · 코드·설정 변경 없음 |
 | **6 Review** (마지막 Phase) | branch 전체 | 앱 코드 없을 때만 |
 
-#### 이중·최종 재점검 (필수 · 두 경로)
+#### 이중·최종 재점검 (Large 필수 · 두 경로)
 
 ```mermaid
 flowchart TB
@@ -288,8 +288,8 @@ The primary `senior-*` skill’s **Quality bar** is mandatory. Generic adjective
 4. **Implement** — Launch **`senior-dev`** only. If UI Phase, dev must follow **`senior-design`** spec path from Plan.  
    If Stack is 미정/empty, **Stack pick first** (no app code). Then minimal changes in the **chosen** Frontend / Backend / Database only. Do not switch stack.  
    If the product is now runnable, put **실행 가이드** in the chat (준비 / 실행 / 접속) and fill `README.md` Setup + `docs/development.md` from evidence (no guessed commands). If there is nothing to run, say so in one line.
-5. **Verify** — Launch **`senior-qa`**. Then **이중·최종 재점검** (§ Security review): 1차 → (통과→2차 | 보류→`senior-dev`→재점검) → **최종 재점검 통과** 필수.  
-   Only after **최종 재점검 `통과`**: 직접 확인 가이드 → decision UI. Never `approve-verify` before 최종 재점검 통과.
+5. **Verify** — Launch **`senior-qa`**. Then (Large) **이중·최종 재점검** (§ Security review; Small/Medium은 § Task size 횟수): 1차 → (통과→2차 | 보류→`senior-dev`→재점검) → **최종 재점검 통과** 필수.  
+   Only after the last required security round passes (Large: **최종 재점검 `통과`**; Small/Medium: § Task size): 직접 확인 가이드 → decision UI. Never `approve-verify` before that.
 
    If this is the **last** Delivery Phase (no later Phase in the Plan), put **실행 가이드** then **역할 기여** *before* 직접 확인 가이드.  
    실행 가이드 = how to start the finished product.  

@@ -1,8 +1,9 @@
 ---
 name: senior-security
 description: >-
-  Orchestrator MUST launch this agent after senior-qa at Verify (code Phases)
-  and on last Phase Review for branch-wide scan. Writes 보안 점검 결과 with
+  Orchestrator MUST launch this agent at Verify per delivery-phase Task size
+  (Large: after senior-qa; Medium: in parallel with senior-qa; Small: only for
+  security-sensitive changes) and on last Phase Review for branch-wide scan. Writes 보안 점검 결과 with
   findings table and verdict. Never implements features. Never runs mutating
   gate.sh.
 model: inherit

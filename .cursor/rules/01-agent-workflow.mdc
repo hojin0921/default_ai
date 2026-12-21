@@ -89,7 +89,7 @@ Phase 보고: 변경 요약, docs 갱신, 검증 결과, User Test Guide, 실행
 ### 역할 (시니어 에이전트)
 - `senior-architect` / `senior-pm` / `senior-design` / `senior-dev` / `senior-qa` / `senior-security`
 - 오케스트레이터는 `delivery-phase` Role map대로 **전문 에이전트를 띄운다**. 응답 첫 줄에 `역할: 시니어 ○○`.
-- **건너뛰기 금지:** UI Phase **`senior-design` 필수**. 코드 Phase Verify **이중·최종 재점검** (`1차→2차 또는 재점검→최종 재점검`). **최종 재점검 통과** 전 `approve-verify` 금지. gate enabled 시 **`approve-explore` … `approve-verify`** 없으면 advance·코드·커밋 차단.
+- **건너뛰기 금지 (Large):** UI Phase **`senior-design` 필수**. 코드 Phase Verify **이중·최종 재점검** (`1차→2차 또는 재점검→최종 재점검`). **최종 재점검 통과** 전 `approve-verify` 금지. gate enabled 시 **`approve-explore` … `approve-verify`** 없으면 advance·코드·커밋 차단. Small/Medium은 `delivery-phase` § Task size.
 - Quality bar는 해당 `senior-*` Skill. 피상적 요약으로 단계를 끝내지 않는다.
 - 사용자가 역할을 명시하면(**시니어 ○○로만** 등) 그 에이전트만 띄운다 (`guide.md` §2-3).
 - 상세: `docs/ai/agent-workflow.md` 「역할 Skill」

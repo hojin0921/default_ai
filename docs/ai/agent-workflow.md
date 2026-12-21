@@ -57,7 +57,7 @@
 ### 명시 호출 우선
 
 사용자가 “시니어 QA로만 …”, “시니어 디자인 관점으로 …”처럼 **역할을 지정**하면 오케스트레이터는 **그 전문 에이전트만** 띄운다.  
-지정이 없으면 위 표 / 킥오프 매핑을 쓴다. Small·Medium에도 동일.  
+지정이 없으면 위 표 / 킥오프 매핑을 쓴다 (Large 기준. Small·Medium의 에이전트 구성은 `delivery-phase` § Task size). 역할 명시 호출 규칙은 Small·Medium에도 동일.  
 사람용 예시·FAQ: [`guide.md`](../../guide.md) §2-3 (프로토콜 파일은 Implement에서 맞춤).
 
 목록·트리거: `.cursor/skills/README.md`. 합의된 설계: `.cursor/plans/specialist-agents-design.md`.
@@ -97,7 +97,7 @@
 |------|------|
 | 킥오프 K1–K4 | 제품을 만들겠다는 설명으로 시작. 질문·설계 합의·docs·Phase Plan |
 | Phase 0 | 제품 없이 bootstrap / 템플릿 docs만 요청할 때 |
-| Phase 1…N | 기능 단위 Delivery. 진행 시 6단계 필수. Phase 1 Document는 K3 이후 **변경분** |
+| Phase 1…N | 기능 단위 Delivery. Large는 6단계 필수 (Small/Medium은 `delivery-phase` § Task size). Phase 1 Document는 K3 이후 **변경분** |
 
 ## Phase Gate (채팅 선택 기본 / 터미널 동등)
 

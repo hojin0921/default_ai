@@ -40,7 +40,7 @@ K1 질문 → K2 전체 설계 합의 → K3 docs → K4 Phase Plan
 ```
 
 Small은 Implement→Verify만(에이전트 없음). Medium은 Explore 후 짧은 Plan, 보안 1회. 기준: `delivery-phase` § Task size.
-Phase 0 = bootstrap (제품 없이 docs만). 제품 설명이면 킥오프 K1부터. Delivery Phase는 1부터, 진행 시 6단계 필수.
+Phase 0 = bootstrap (제품 없이 docs만). 제품 설명이면 킥오프 K1부터. Delivery Phase는 1부터, Large는 6단계 필수.
 
 ## 디렉터리
 
