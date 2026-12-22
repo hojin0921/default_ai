@@ -1047,7 +1047,10 @@ _PERL_UNICODE = frozenset("0123456789IOEioASDLa")  # `-CSD`, `-C7`
 _PERL_UNSAFE_RE = re.compile(
     r"\b(?:open|sysopen|dbmopen|tie|eval|do|require|use|qx|syscall|pipe|fork|glob|goto)\b"
     r"|[`&]|->|::|\$\{|\$\^I|[/}#!|]\w*e\w*e"
+    r"|(?m:^\s*#!)"  # perl applies switches from a `#!...perl -i` line inside `-e` code
 )
+# `<>` (-n/-p) opens file args with 2-arg open: `>f` truncates, `cmd|` runs a command.
+_PERL_MAGIC_OPEN_RE = re.compile(r"^\s*[<>+|]|\|\s*$")
 
 
 class _PerlArgs:
@@ -1059,12 +1062,14 @@ class _PerlArgs:
         self.code: list[str] = []
         self.switches: set[str] = set()
         self.script = False
+        self.args: list[str] = []
         i = 1
         while i < len(words):
             w = words[i]
             i += 1
             if w == "--" or not w.startswith("-") or w == "-" or w.startswith("--"):
                 self.script = not self.code  # first non-switch word is the script
+                self.args = words[i:] if w == "--" else words[i - 1 :]
                 return
             i = self._cluster(w[1:], words, i)
 
@@ -1076,6 +1081,8 @@ class _PerlArgs:
             if ch == "i":
                 self.in_place = True
                 return i  # the rest is the backup suffix (`-i.bak`)
+            if ch == "F":
+                return i  # the rest is the split pattern (`-Fe`), never the next word
             if ch in "0lC":  # optional value, then more switches (`-0pi`, `-lpi`, `-CSpi`)
                 allowed = _PERL_UNICODE if ch == "C" else _PERL_HEX
                 while j < len(cluster) and cluster[j] in allowed:
@@ -1099,6 +1106,8 @@ class _PerlArgs:
         """Inline `-e` code with no `-i`, no script file, no module/debugger switches and
         nothing in the code that can write (`perl -ne print f`, `perl -pe s/a/b/ f`)."""
         if self.in_place or self.script or not self.code or self.switches:
+            return False
+        if any(_PERL_MAGIC_OPEN_RE.search(a) for a in self.args):
             return False
         return not any(_CODE_WRITE_RE.search(c) or _PERL_UNSAFE_RE.search(c) for c in self.code)
 
@@ -1569,6 +1578,11 @@ def _write_candidates(seg: _Segment) -> list[str]:
         candidates.extend(_ps_path_args(words))
     elif cmd == "perl" and not _PerlArgs(words).reads_only():
         candidates.extend(args)  # any perl script may write its args (`unlink @ARGV`)
+        for a in args:  # <> 2-arg open: `>f` / `+<f` write f; `cmd|` / `|cmd` run a shell
+            if a.strip().startswith("|") or a.strip().endswith("|"):
+                candidates.append(_dir_write("."))
+            elif _PERL_MAGIC_OPEN_RE.search(a):
+                candidates.append(a.strip().lstrip("<>+&= \t"))
     elif cmd in _IN_PLACE_CMDS and _edits_in_place(cmd, words):
         candidates.extend(args)
     elif cmd == "dd":

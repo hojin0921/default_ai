@@ -1717,11 +1717,25 @@ def _run_in_place_and_wrapper_tests() -> None:
             "gawk --inc=inplace '{print}' src/a.ts",
             "gawk --include inplace '{print}' src/a.ts",
             "gawk -i /usr/share/awk/inplace.awk '{print}' src/a.ts",
+            # -F takes the rest of its cluster as the pattern, never the next word
+            "perl -Fe -i -pe 's/a/b/' src/a.ts",
+            "perl -Fe -i -pe 's/a/b/' scripts/lib/phase_gate.py",
+            # perl applies switches from a `#!...perl` line inside -e code
+            "perl -e '#!perl -i' -pe 's/a/b/' src/a.ts",
+            "perl -e '#!perl -i' -pe 's/a/b/' .claude/settings.json",
+            "perl -e '  #!/usr/bin/perl -pi' -pe 's/a/b/' src/a.ts",
+            # <> 2-arg open: `>f` truncates, `cmd|` runs a command
+            "perl -ne print '>scripts/gate.sh'",
+            "perl -ne print '>.claude/settings.json'",
+            "perl -ne print ' >src/a.ts'",
+            "perl -ne print 'touch src/zz.ts|'",
+            "perl -ne print -- '+<src/a.ts'",
         ):
             assert deny(cmd), cmd
         # pure-read perl (-e code only, no -i, no write/eval/open) prints to stdout: allowed
         for cmd in ("perl -pe 's/a/b/' src/a.ts", "perl -ne print src/a.ts",
-                    "perl -lane 'print $F[0]' src/a.ts"):
+                    "perl -lane 'print $F[0]' src/a.ts", "perl -F, -lane 'print $F[0]' src/a.ts",
+                    "perl -ne print -- src/a.ts", "perl -ne 'print if /#!/' src/a.ts"):
             assert deny(cmd) is None, cmd
 
         save_gate(dict(DEFAULT_GATE), repo)
@@ -1736,8 +1750,8 @@ def _run_in_place_and_wrapper_tests() -> None:
             assert "gate.json" not in reason, reason
     finally:
         shutil.rmtree(repo, ignore_errors=True)
-    print("PASS perl write args / switch clusters, pwsh -File, sh -c --, sed/awk long "
-          "abbreviations, -EncodedCommand message")
+    print("PASS perl write args / switch clusters (-F, #!, <> magic open), pwsh -File, "
+          "sh -c --, sed/awk long abbreviations, -EncodedCommand message")
 
 
 def _run_code_path_normalize_tests() -> None:
