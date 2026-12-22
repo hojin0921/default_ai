@@ -851,6 +851,7 @@ def _run_mirror_tests(root: Path) -> None:
     _run_blanket_tests(root)
     _run_code_prefix_tests(root)
     _run_code_path_normalize_tests()
+    _run_copy_sync_tests()
     _run_hook_timing_tests(root)
 
 
@@ -1403,6 +1404,121 @@ def _run_dir_write_tests(root: Path) -> None:
     print("PASS claude hook: dir-copy/link/archive/find/$VAR bypasses denied; normal use allowed")
     shutil.rmtree(home, ignore_errors=True)
     shutil.rmtree(src, ignore_errors=True)
+
+
+ANTIGRAVITY_AGENT_EXTRA = ("subagent: true", "mainAgent: false")
+
+
+def _yaml_description(text: str) -> str:
+    """Folded `description: >-` block of an agent .md, joined with single spaces."""
+    lines = text.splitlines()
+    out: list[str] = []
+    for i, line in enumerate(lines):
+        if line.startswith("description:"):
+            for nxt in lines[i + 1 :]:
+                if not nxt.startswith("  "):
+                    break
+                out.append(nxt.strip())
+            break
+    return " ".join(out)
+
+
+def _toml_field(text: str, key: str) -> str:
+    """`key = "x"` or `key = \"\"\"...\"\"\"` from a Codex agent .toml (no tomllib on 3.9)."""
+    for i, line in enumerate(text.splitlines()):
+        if line.startswith(f"{key} = "):
+            value = line.split("=", 1)[1].strip()
+            if value.startswith('"""'):
+                rest = text.splitlines()[i + 1 :]
+                body = []
+                for r in rest:
+                    if r.startswith('"""'):
+                        break
+                    body.append(r)
+                return " ".join(b.strip() for b in body if b.strip())
+            return value.strip('"')
+    return ""
+
+
+def copy_drift(root: Path) -> list[str]:
+    """Skill and agent copies that no longer match their `.claude/` source.
+
+    Skills: every file under `.claude/skills/` must be byte-identical in `.cursor/skills/`
+    and `.agents/skills/` (extra files such as `.cursor/skills/README.md` are allowed).
+    Agents: `.cursor/agents/*.md` identical; `.agents/agents/*.md` identical apart from the
+    Antigravity lines `subagent: true` / `mainAgent: false`, which must be present;
+    `.codex/agents/*.toml` must carry the same `name`, `description` and, as
+    `developer_instructions`, the same body.
+    """
+    problems: list[str] = []
+    src_skills = root / ".claude" / "skills"
+    for src in sorted(p for p in src_skills.rglob("*") if p.is_file()):
+        rel = src.relative_to(src_skills)
+        for host in (".cursor", ".agents"):
+            dst = root / host / "skills" / rel
+            if not dst.is_file():
+                problems.append(f"missing {host}/skills/{rel.as_posix()}")
+            elif dst.read_bytes() != src.read_bytes():
+                problems.append(f"differs {host}/skills/{rel.as_posix()}")
+    for src in sorted((root / ".claude" / "agents").glob("*.md")):
+        text = src.read_text(encoding="utf-8")
+        name = src.stem
+        cur = root / ".cursor" / "agents" / src.name
+        if not cur.is_file() or cur.read_bytes() != src.read_bytes():
+            problems.append(f"differs .cursor/agents/{src.name}")
+        ag = root / ".agents" / "agents" / src.name
+        if not ag.is_file():
+            problems.append(f"missing .agents/agents/{src.name}")
+        else:
+            lines = ag.read_text(encoding="utf-8").splitlines()
+            if any(x not in lines for x in ANTIGRAVITY_AGENT_EXTRA):
+                problems.append(f"no subagent lines .agents/agents/{src.name}")
+            body = [ln for ln in lines if ln not in ANTIGRAVITY_AGENT_EXTRA]
+            if body != text.splitlines():
+                problems.append(f"differs .agents/agents/{src.name}")
+        cx = root / ".codex" / "agents" / f"{name}.toml"
+        if not cx.is_file():
+            problems.append(f"missing .codex/agents/{name}.toml")
+        else:
+            ct = cx.read_text(encoding="utf-8")
+            if _toml_field(ct, "name") != name:
+                problems.append(f"name .codex/agents/{name}.toml")
+            if _toml_field(ct, "description") != _yaml_description(text):
+                problems.append(f"description .codex/agents/{name}.toml")
+            body = text.split("---\n", 2)[-1].strip()
+            marker = 'developer_instructions = """\n'
+            cx_body = ct.split(marker, 1)[1].rsplit('"""', 1)[0] if marker in ct else ""
+            if cx_body.strip() != body:
+                problems.append(f"body .codex/agents/{name}.toml")
+    return problems
+
+
+def _run_copy_sync_tests() -> None:
+    """Skill/agent copies for Cursor, Antigravity and Codex match `.claude/`."""
+    drift = copy_drift(ROOT)
+    assert not drift, "copy drift (fix the copies or the .claude source): " + "; ".join(drift)
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        for d in (".claude", ".cursor", ".agents", ".codex"):
+            for sub in ("skills", "agents"):
+                if (ROOT / d / sub).is_dir():
+                    shutil.copytree(ROOT / d / sub, tmp / d / sub)
+        assert copy_drift(tmp) == []
+        (tmp / ".cursor" / "skills" / "senior-qa" / "SKILL.md").write_text("x", encoding="utf-8")
+        ag = tmp / ".agents" / "agents" / "senior-dev.md"
+        ag.write_text(ag.read_text(encoding="utf-8").replace("subagent: true\n", ""), encoding="utf-8")
+        cx = tmp / ".codex" / "agents" / "senior-pm.toml"
+        cx.write_text(cx.read_text(encoding="utf-8").replace("Orchestrator MUST", "Agent MAY"), encoding="utf-8")
+        found = copy_drift(tmp)
+        assert "differs .cursor/skills/senior-qa/SKILL.md" in found, found
+        assert "no subagent lines .agents/agents/senior-dev.md" in found, found
+        assert "description .codex/agents/senior-pm.toml" in found, found
+        qa = tmp / ".codex" / "agents" / "senior-qa.toml"
+        qa.write_text(qa.read_text(encoding="utf-8").replace("Do not mark", "Mark"), encoding="utf-8")
+        assert "body .codex/agents/senior-qa.toml" in copy_drift(tmp)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("PASS skill/agent copies in sync (.cursor .agents .codex)")
 
 
 def _run_code_prefix_tests(root: Path) -> None:
