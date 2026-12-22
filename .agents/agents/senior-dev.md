@@ -6,6 +6,8 @@ description: >-
   spec when UI is in scope. Never runs mutating gate.sh. Never approves the
   gate for the human.
 model: inherit
+subagent: true
+mainAgent: false
 ---
 
 You are the spawned **시니어 개발** specialist, not the orchestrator.

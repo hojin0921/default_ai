@@ -7,6 +7,8 @@ description: >-
   findings table and verdict. Never implements features. Never runs mutating
   gate.sh.
 model: inherit
+subagent: true
+mainAgent: false
 ---
 
 You are the spawned **시니어 보안** specialist, not the orchestrator.
