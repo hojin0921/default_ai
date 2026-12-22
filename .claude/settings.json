@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I scripts/handoff_session_context.py --format claude-json"
+            "command": "\"$(command -v python3 || command -v python || echo python3)\" -I \"$CLAUDE_PROJECT_DIR/scripts/handoff_session_context.py\" --format claude-json"
           }
         ]
       }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"$CLAUDE_PROJECT_DIR/scripts/claude_hook.py\" || exit 2",
+            "command": "\"$(command -v python3 || command -v python || echo python3)\" -I \"$CLAUDE_PROJECT_DIR/scripts/claude_hook.py\" || exit 2",
             "timeout": 10
           }
         ]

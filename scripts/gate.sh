@@ -38,5 +38,12 @@ if [[ $# -lt 1 ]]; then
   exit 1
 fi
 
+# python3, else python (Windows Git Bash often has only `python`); neither -> fail closed.
+if command -v python3 >/dev/null 2>&1; then PYTHON=python3
+elif command -v python >/dev/null 2>&1; then PYTHON=python
+else
+  echo "gate.sh: python3/python not found on PATH" >&2
+  exit 1
+fi
 # -I: ignore PYTHONPATH/user site and keep scripts/ off sys.path.
-exec python3 -I "$PY" "$@"
+exec "$PYTHON" -I "$PY" "$@"

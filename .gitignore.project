@@ -9,6 +9,9 @@
 .env.local
 .env.*.local
 
+# Backups made by new_project.py when merging into an existing folder (local only)
+.template-backup-*/
+
 # Agent host dirs (Cursor / Claude Code / Codex / Antigravity)
 .cursor/
 .claude/

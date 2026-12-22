@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 
@@ -1016,6 +1016,9 @@ def _run_mirror_tests(root: Path) -> None:
     _run_mirror_case_test()
     _run_commit_creating_tests()
     _run_tool_writer_tests()
+    _run_python_wrapper_tests()
+    _run_install_preflight_tests()
+    _run_new_project_merge_tests()
 
 
 def _copy_tooling(repo: Path) -> None:
@@ -1301,19 +1304,47 @@ def _run_claude_hook_tests(root: Path) -> None:
                 cwd=str(project), env={**base_env, "CLAUDE_PROJECT_DIR": str(project)},
             )
 
-        py_cmd = install_hooks.claude_hook_entries(install_hooks.python_command_string())
-        real_cmd = py_cmd["PreToolUse"][0]["hooks"][0]["command"]
+        portable = install_hooks.claude_hook_entries()
+        real_cmd = portable["PreToolUse"][0]["hooks"][0]["command"]
+        committed = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        for event, ours in portable.items():
+            assert [e for e in committed["hooks"][event] if any(
+                install_hooks.is_our_claude_hook(h) for h in e.get("hooks", []))] == ours, event
+        assert "$CLAUDE_PROJECT_DIR/scripts/handoff_session_context.py" in json.dumps(portable)
         save_gate(dict(DEFAULT_GATE), root)
         p = run_cmd(real_cmd, root, write("src/a.py"))
         assert p.returncode == 0 and p.stdout == "", (p.returncode, p.stdout, p.stderr)
         save_gate(_enabled_gate(step="explore"), root)
         p = run_cmd(real_cmd, root, write("src/a.py"))
         assert p.returncode == 0 and "deny" in p.stdout, (p.returncode, p.stdout, p.stderr)
-        p = run_cmd(command.replace("python3", "/nonexistent/python", 1), root, write("docs/x.md"))
+        missing_py = install_hooks.claude_hook_entries("/nonexistent/python")
+        p = run_cmd(missing_py["PreToolUse"][0]["hooks"][0]["command"], root, write("docs/x.md"))
         assert p.returncode == 2, (p.returncode, p.stderr)
         p = run_cmd(real_cmd, home, write("docs/x.md"))  # project dir without the script
         assert p.returncode == 2, (p.returncode, p.stderr)
+        # Runtime python pick: only `python` on PATH works; no python at all -> rc 2.
+        only_python = Path(tempfile.mkdtemp()).resolve()
+        (only_python / "python").symlink_to(sys.executable)
+        empty_bin = Path(tempfile.mkdtemp()).resolve()
+
+        def run_path(cmd: str, path_dir: Path, project: Path, payload: dict) -> subprocess.CompletedProcess:
+            return subprocess.run(
+                [sh, "-c", cmd], input=json.dumps(payload), text=True, capture_output=True,
+                cwd=str(home), env={**base_env, "PATH": str(path_dir), "CLAUDE_PROJECT_DIR": str(project)},
+            )
+
+        save_gate(_enabled_gate(step="explore"), root)
+        p = run_path(real_cmd, only_python, root, write("src/a.py"))
+        assert p.returncode == 0 and "deny" in p.stdout, (p.returncode, p.stdout, p.stderr)
+        p = run_path(real_cmd, empty_bin, root, write("docs/x.md"))
+        assert p.returncode == 2, (p.returncode, p.stderr)
+        ss_cmd = portable["SessionStart"][0]["hooks"][0]["command"]
+        p = run_path(ss_cmd, only_python, root, {"hook_event_name": "SessionStart", "source": "startup"})
+        assert p.returncode == 0 and "hookSpecificOutput" in p.stdout, (p.returncode, p.stderr)
+        shutil.rmtree(only_python, ignore_errors=True)
+        shutil.rmtree(empty_bin, ignore_errors=True)
         print("PASS settings command: gate off silent, deny JSON, missing python/script -> rc 2")
+        print("PASS settings command: python fallback (only `python` on PATH), absolute SessionStart path")
     else:
         print("SKIP settings command via sh (no sh on PATH)")
 
@@ -2157,6 +2188,444 @@ def _run_hook_timing_tests(root: Path) -> None:
             assert p.returncode == 2 and p.stdout == "" and took < 5, (p.returncode, took)
             print(f"PASS SIGALRM backstop: GIL-holding regex -> rc 2 via '|| exit 2' ({took:.1f}s)")
     shutil.rmtree(repo, ignore_errors=True)
+
+
+def _isolated_git_env(home: Path) -> "dict[str, str]":
+    """No GIT_* / PYTHONPATH, fake HOME, no system config: user git config cannot leak in."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "PYTHONPATH"}
+    env.update({"HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1"})
+    return env
+
+
+def _run_python_wrapper_tests() -> None:
+    """B3: shell wrappers use python3, else python, else fail closed; Windows prefers py -3."""
+    bash = shutil.which("bash")
+    git = shutil.which("git")
+    dirname = shutil.which("dirname")
+    if not (bash and git and dirname):
+        print("SKIP shell wrapper python fallback (bash/git/dirname not on PATH)")
+    else:
+        repo = _tmp_repo()
+        _copy_tooling(repo)
+        save_gate(_enabled_gate(allow_commit=False), repo)
+        bins = {}
+        for name in ("no_python", "only_python"):
+            d = Path(tempfile.mkdtemp()).resolve()
+            for tool, src in (("git", git), ("dirname", dirname)):
+                (d / tool).symlink_to(src)
+            bins[name] = d
+        (bins["only_python"] / "python").symlink_to(sys.executable)
+        env = _isolated_git_env(Path(tempfile.mkdtemp()).resolve())
+        wrappers = (
+            ".githooks/pre-commit",
+            ".githooks/pre-merge-commit",
+            "scripts/phase-gate-check.sh",
+        )
+        for rel in wrappers:
+            p = subprocess.run([bash, str(repo / rel)], cwd=str(repo), capture_output=True, text=True,
+                               env={**env, "PATH": str(bins["only_python"])})
+            assert p.returncode == 1 and "allow_commit" in (p.stdout + p.stderr), (rel, p.returncode, p.stderr)
+            p = subprocess.run([bash, str(repo / rel)], cwd=str(repo), capture_output=True, text=True,
+                               env={**env, "PATH": str(bins["no_python"])})
+            assert p.returncode == 1 and "python3/python not found" in p.stderr, (rel, p.stderr)
+        save_gate(_enabled_gate(allow_commit=True, verify_approved=True), repo)
+        p = subprocess.run([bash, str(repo / ".githooks/pre-commit")], cwd=str(repo), capture_output=True,
+                           text=True, env={**env, "PATH": str(bins["only_python"])})
+        assert p.returncode == 0, (p.returncode, p.stderr)
+        p = subprocess.run([bash, str(repo / "scripts/gate.sh"), "status"], cwd=str(repo), capture_output=True,
+                           text=True, env={**env, "PATH": str(bins["only_python"])})
+        assert p.returncode == 0 and json.loads(p.stdout)["enabled"] is True, (p.returncode, p.stderr)
+        for rel in (".cursor/hooks/gate-check.sh", ".cursor/hooks/protect-gate.sh"):
+            p = subprocess.run([bash, str(repo / rel)], cwd=str(repo), capture_output=True, text=True,
+                               input="{}", env={**env, "PATH": str(bins["no_python"])})
+            assert p.returncode != 0 and "python3/python not found" in p.stderr, (rel, p.stderr)
+        for d in (repo, *bins.values()):
+            shutil.rmtree(d, ignore_errors=True)
+        print("PASS shell wrappers: python fallback works; no python -> exit 1 (commit blocked)")
+    for name in ("gate", "install-hooks", "new-project"):
+        cmd = (ROOT / "scripts" / f"{name}.cmd").read_text(encoding="utf-8")
+        ps1 = (ROOT / "scripts" / f"{name}.ps1").read_text(encoding="utf-8")
+        assert 'py -3 -c "" >nul 2>nul && set "PY=py -3"' in cmd and '%PY% -I "%~dp0' in cmd, name
+        assert 'set "PY=python"' in cmd and "setlocal" in cmd, name
+        assert '& py -3 -c "" 2>$null' in ps1 and "$LASTEXITCODE -eq 0" in ps1, name
+        assert "Get-Command py" not in ps1 and "& py -3 -I" in ps1 and "& python -I" in ps1, name
+    print("PASS Windows wrappers prefer py -3 only if it runs, else python (string check)")
+
+
+def _run_install_preflight_tests() -> None:
+    """B1: install-hooks stops on other hook managers / subfolder; --force; hooks.json merge."""
+    home = Path(tempfile.mkdtemp()).resolve()
+    env = _isolated_git_env(home)
+
+    def install(repo: Path, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [*resolve_python_argv(), "-I", str(repo / "scripts" / "install_hooks.py"), *args],
+            cwd=str(repo), env=env, capture_output=True, text=True,
+        )
+
+    def hooks_path(repo: Path) -> str:
+        return subprocess.run(["git", "config", "--get", "core.hooksPath"], cwd=str(repo), env=env,
+                              capture_output=True, text=True).stdout.strip()
+
+    repo = _tmp_repo()
+    _copy_tooling(repo)
+    _git(repo, "config", "core.hooksPath", ".other-hooks")
+    p = install(repo)
+    assert p.returncode == 1 and "core.hooksPath is already set" in p.stderr and "--force" in p.stderr, p.stderr
+    assert hooks_path(repo) == ".other-hooks"
+    p = install(repo, "--force")
+    assert p.returncode == 0, p.stderr
+    assert hooks_path(repo) == ".githooks"
+    assert install(repo).returncode == 0, "already .githooks: no stop"
+    print("PASS install-hooks: other core.hooksPath -> stop (unchanged); --force sets .githooks")
+
+    for marker, is_dir in ((".husky", True), (".pre-commit-config.yaml", False)):
+        r = _tmp_repo()
+        _copy_tooling(r)
+        if is_dir:
+            (r / marker).mkdir()
+        else:
+            (r / marker).write_text("repos: []\n", encoding="utf-8")
+        p = install(r)
+        assert p.returncode == 1 and marker in p.stderr, (marker, p.stderr)
+        assert hooks_path(r) == ""
+        assert install(r, "--force").returncode == 0 and hooks_path(r) == ".githooks", marker
+        shutil.rmtree(r, ignore_errors=True)
+    print("PASS install-hooks: .husky/ or .pre-commit-config.yaml -> stop; --force overrides")
+
+    outer = _tmp_repo()
+    sub = outer / "tools" / "ai"
+    sub.mkdir(parents=True)
+    _copy_tooling(sub)
+    for args in ((), ("--force",)):
+        p = install(sub, *args)
+        assert p.returncode == 1 and "inside another git repository" in p.stderr, (args, p.stderr)
+    assert hooks_path(outer) == ""
+    shutil.rmtree(outer, ignore_errors=True)
+    print("PASS install-hooks: template in a subfolder of another repo -> stop (even with --force)")
+
+    hooks_json = repo / ".cursor" / "hooks.json"
+    user_hook = {"command": "./my-audit.sh", "matcher": "Shell"}
+    old_ours = {"command": "bash .cursor/hooks/gate-check.sh", "failClosed": True}
+    hooks_json.write_text(json.dumps({
+        "version": 1,
+        "custom": {"keep": True},
+        "hooks": {"preToolUse": [user_hook, old_ours], "afterFileEdit": [{"command": "fmt"}]},
+    }), encoding="utf-8")
+    p = install(repo)
+    assert p.returncode == 0, p.stderr
+    data = json.loads(hooks_json.read_text(encoding="utf-8"))
+    assert data["custom"] == {"keep": True} and data["hooks"]["afterFileEdit"] == [{"command": "fmt"}]
+    pre = data["hooks"]["preToolUse"]
+    assert pre[0] == user_hook and old_ours not in pre and len(pre) == 4, pre
+    commands = [e["command"] for ev in data["hooks"].values() for e in ev]
+    assert sum("cursor_hook.py session_start" in c for c in commands) == 1, commands
+    assert sum("cursor_hook.py protect_gate" in c for c in commands) == 1, commands
+    first = hooks_json.read_bytes()
+    assert install(repo).returncode == 0 and hooks_json.read_bytes() == first
+    print("PASS install-hooks merges .cursor/hooks.json (keeps user hooks/keys; ours once; idempotent)")
+    hooks_json.write_text("{bad", encoding="utf-8")
+    p = install(repo)
+    assert p.returncode == 1 and "Warning" in p.stdout and "Cursor tool calls are NOT gated" in p.stdout, p.stdout
+    assert hooks_json.read_text(encoding="utf-8") == "{bad"
+    print("PASS install-hooks leaves corrupt .cursor/hooks.json untouched (FAILED, rc 1)")
+
+    # M3: never write or chmod through a link that leads outside the repo.
+    outside = Path(tempfile.mkdtemp()).resolve()
+    hooks_json.unlink()
+    (repo / ".claude").mkdir(exist_ok=True)
+    settings = repo / ".claude" / "settings.json"
+    settings.symlink_to(outside / "settings.json")  # dangling
+    p = install(repo)
+    assert p.returncode == 1 and "FAILED to install Claude Code hooks" in p.stdout, p.stdout
+    assert "settings.json: symlink" in p.stdout and list(outside.iterdir()) == [], p.stdout
+    (outside / "settings.json").write_text('{"x": 1}', encoding="utf-8")
+    p = install(repo)
+    assert p.returncode == 1 and "NOT gated" in p.stdout, p.stdout
+    assert (outside / "settings.json").read_text(encoding="utf-8") == '{"x": 1}'
+    settings.unlink()
+    (outside / "hooks.json").write_text('{"hooks": {}}', encoding="utf-8")
+    hooks_json.symlink_to(outside / "hooks.json")
+    p = install(repo)
+    assert p.returncode == 1 and "hooks.json: symlink" in p.stdout, p.stdout
+    assert "Cursor tool calls are NOT gated" in p.stdout, p.stdout
+    assert (outside / "hooks.json").read_text(encoding="utf-8") == '{"hooks": {}}'
+    hooks_json.unlink()
+    assert install(repo).returncode == 0, "links gone: install succeeds again"
+    if os.name != "nt":
+        shutil.move(str(repo / ".githooks"), str(outside / "gh"))
+        (repo / ".githooks").symlink_to(outside / "gh", target_is_directory=True)
+        for f in (outside / "gh").iterdir():
+            f.chmod(0o644)
+        p = install(repo)
+        assert p.returncode == 1 and "FAILED to chmod +x (.githooks/pre-commit: symlink)" in p.stdout, p.stdout
+        assert all((f.stat().st_mode & 0o777) == 0o644 for f in (outside / "gh").iterdir())
+    print("PASS install-hooks: settings.json / hooks.json / .githooks links -> untouched outside, FAILED, rc 1")
+    shutil.rmtree(outside, ignore_errors=True)
+    shutil.rmtree(repo, ignore_errors=True)
+    shutil.rmtree(home, ignore_errors=True)
+
+
+def _run_new_project_merge_tests() -> None:
+    """B2: secrets never copied; existing folder -> merge .gitignore, keep README/settings, backup."""
+    from new_project import (  # noqa: PLC0415
+        MergeReport,
+        apply_project_docs,
+        apply_project_gitignore,
+        apply_project_vscode_settings,
+        copy_template,
+        should_exclude,
+    )
+
+    for rel in (".env.production", ".env.staging", "app/.env", "app/.env.test",
+                ".claude/settings.local.json", "scripts/x.pyc", "a/__pycache__/b.py"):
+        assert should_exclude(ROOT, Path(rel)), rel
+    for rel in (".env.example", ".env.sample", "app/.env.example", ".claude/settings.json"):
+        assert not should_exclude(ROOT, Path(rel)), rel
+
+    tpl = Path(tempfile.mkdtemp()).resolve()
+    files = {
+        "AGENTS.md": "template agents\n",
+        "README.md": "template readme\n",
+        "same.md": "same\n",
+        ".env.production": "SECRET=1\n",
+        ".env.staging": "SECRET=2\n",
+        ".env.example": "KEY=\n",
+        "app/.env": "SECRET=3\n",
+        "app/x.pyc": "x",
+        ".claude/settings.local.json": '{"env": {"TOKEN": "x"}}',
+        ".claude/settings.json": '{"hooks": {}}',
+        ".gitignore": "template-own\n",
+    }
+    for rel, text in files.items():
+        (tpl / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tpl / rel).write_text(text, encoding="utf-8")
+    project_ignore = (ROOT / ".gitignore.project").read_text(encoding="utf-8")
+    assert ".template-backup-*/" in project_ignore.splitlines()
+
+    # New target: exactly as before (everything copied, .gitignore from .gitignore.project).
+    new = Path(tempfile.mkdtemp()).resolve() / "new"
+    with redirect_stdout(StringIO()):
+        copy_template(tpl, new)
+        apply_project_gitignore(ROOT, new)
+        apply_project_vscode_settings(ROOT, new)
+    for rel in (".env.production", ".env.staging", "app/.env", "app/x.pyc", ".claude/settings.local.json"):
+        assert not (new / rel).exists(), rel
+    assert (new / ".env.example").is_file() and (new / "README.md").read_text() == "template readme\n"
+    assert (new / ".gitignore").read_text(encoding="utf-8") == project_ignore
+    assert (new / ".vscode" / "settings.json").is_file()
+    assert not list(new.glob(".template-backup-*"))
+    print("PASS new_project: .env* (except .env.example/.sample), settings.local.json, *.pyc not copied")
+
+    # Existing target: merge + backup.
+    dest = Path(tempfile.mkdtemp()).resolve()
+    (dest / ".vscode").mkdir()
+    (dest / ".claude").mkdir()
+    (dest / ".gitignore").write_text("node_modules/\nmy-custom-line", encoding="utf-8")  # no final newline
+    (dest / "README.md").write_text("my readme\n", encoding="utf-8")
+    (dest / ".vscode" / "settings.json").write_text('{"mine": 1}', encoding="utf-8")
+    (dest / "AGENTS.md").write_text("my agents\n", encoding="utf-8")
+    (dest / "same.md").write_text("same\n", encoding="utf-8")
+    user_settings = '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo hi"}]}]}}'
+    (dest / ".claude" / "settings.json").write_text(user_settings, encoding="utf-8")
+    report = MergeReport(dest)
+    with redirect_stdout(StringIO()) as out:
+        copy_template(tpl, dest, report)
+        apply_project_gitignore(ROOT, dest, report)
+        apply_project_vscode_settings(ROOT, dest, report)
+        report.print_summary()
+    lines = (dest / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert lines[:2] == ["node_modules/", "my-custom-line"], lines[:3]
+    assert "template-own" not in lines and ".template-backup-*/" in lines and "AGENTS.md" in lines
+    wanted = [ln.strip() for ln in project_ignore.splitlines() if ln.strip()]
+    assert all(w in {ln.strip() for ln in lines} for w in wanted)
+    assert lines.count("node_modules/") == 1
+    assert (dest / "README.md").read_text(encoding="utf-8") == "my readme\n"
+    assert (dest / ".vscode" / "settings.json").read_text(encoding="utf-8") == '{"mine": 1}'
+    assert (dest / "AGENTS.md").read_text(encoding="utf-8") == "template agents\n"
+    assert (dest / ".claude" / "settings.json").read_text(encoding="utf-8") == user_settings
+    backups = list(dest.glob(".template-backup-*"))
+    assert len(backups) == 1, backups
+    assert (backups[0] / "AGENTS.md").read_text(encoding="utf-8") == "my agents\n"
+    assert (backups[0] / ".claude" / "settings.json").read_text(encoding="utf-8") == user_settings
+    assert not (backups[0] / "same.md").exists() and not (backups[0] / "README.md").exists()
+    assert report.backed_up == ["AGENTS.md"] and report.merged == [".claude/settings.json"], report.backed_up
+    assert sorted(report.skipped) == [".vscode/settings.json", "README.md"], report.skipped
+    summary = out.getvalue()
+    assert "백업 후 덮어씀: 1" in summary and str(backups[0]) in summary
+    # Second merge appends nothing.
+    again = MergeReport(dest)
+    with redirect_stdout(StringIO()):
+        apply_project_gitignore(ROOT, dest, again)
+    assert again.appended == []
+    print("PASS new_project existing folder: .gitignore merged, README/.vscode kept, AGENTS.md backed up")
+
+    # Q2: re-run once install-hooks merged our hooks -> no new backup folder.
+    our = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    merged_text = json.dumps({**json.loads(user_settings), "hooks": {
+        **json.loads(user_settings)["hooks"], **our["hooks"]}})
+    (dest / ".claude" / "settings.json").write_text(merged_text, encoding="utf-8")
+    rerun = MergeReport(dest)
+    with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+        copy_template(tpl, dest, rerun)
+    assert len(list(dest.glob(".template-backup-*"))) == 1, list(dest.glob(".template-backup-*"))
+    assert rerun.merged == [".claude/settings.json"] and rerun.backed_up == []
+    print("PASS new_project re-run: hook config with our hooks already merged -> no new backup")
+
+    # S1: symlinks inside the target are never followed (file, dangling, folder link).
+    outside = Path(tempfile.mkdtemp()).resolve()
+    (outside / "victim.txt").write_text("victim\n", encoding="utf-8")
+    (outside / "dir").mkdir()
+    (tpl / "CLAUDE.md").write_text("template claude\n", encoding="utf-8")
+    (tpl / ".githooks").mkdir()
+    (tpl / ".githooks" / "pre-commit").write_text("#!/bin/sh\n", encoding="utf-8")
+    (tpl / "docs").mkdir(exist_ok=True)
+    linked = Path(tempfile.mkdtemp()).resolve()
+    (linked / "AGENTS.md").symlink_to(outside / "victim.txt")
+    (linked / "CLAUDE.md").symlink_to(outside / "new.txt")  # dangling
+    (linked / ".githooks").symlink_to(outside / "dir", target_is_directory=True)
+    (linked / ".gitignore").symlink_to(outside / "ignore.txt")  # dangling
+    (linked / "docs").symlink_to(outside / "dir", target_is_directory=True)
+    (linked / ".vscode").symlink_to(outside / "dir", target_is_directory=True)
+    rep_l = MergeReport(linked)
+    with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()):
+        copy_template(tpl, linked, rep_l)
+        apply_project_gitignore(ROOT, linked, rep_l)
+        apply_project_docs(ROOT, linked, rep_l)
+        apply_project_vscode_settings(ROOT, linked, rep_l)
+        rep_l.print_summary()
+    assert (outside / "victim.txt").read_text(encoding="utf-8") == "victim\n"
+    assert sorted(x.name for x in outside.iterdir()) == ["dir", "victim.txt"], list(outside.iterdir())
+    assert list((outside / "dir").iterdir()) == []
+    assert os.path.islink(linked / "AGENTS.md") and os.path.islink(linked / "CLAUDE.md")
+    assert not list(linked.glob(".template-backup-*"))
+    refused = " ".join(rep_l.refused)
+    for rel in ("AGENTS.md", "CLAUDE.md", ".githooks/", ".gitignore", ".vscode/settings.json"):
+        assert rel in refused, (rel, rep_l.refused)
+    assert "docs/" in refused and rep_l.backed_up == [] and rep_l.merged == []
+    summary = out.getvalue()
+    assert "심볼릭 링크" in summary and "! AGENTS.md" in summary and "! CLAUDE.md" in summary
+    print("PASS new_project: symlinks in target (file, dangling, folder) skipped, outside untouched")
+
+    # Q3: a folder where the template has a file -> conflict, user's folder untouched.
+    clash = Path(tempfile.mkdtemp()).resolve()
+    (clash / "same.md").mkdir()
+    (clash / "same.md" / "keep.txt").write_text("k", encoding="utf-8")
+    rep_c = MergeReport(clash)
+    with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+        copy_template(tpl, clash, rep_c)
+    assert sorted(x.name for x in (clash / "same.md").iterdir()) == ["keep.txt"]
+    assert any(r.startswith("same.md (") and "폴더" in r for r in rep_c.refused), rep_c.refused
+    print("PASS new_project: folder in place of a template file -> skipped with warning")
+
+    # Q1: non-UTF-8 .gitignore -> bytes kept, missing lines appended.
+    latin = Path(tempfile.mkdtemp()).resolve()
+    (latin / ".gitignore").write_bytes(b"caf\xe9/\nnode_modules/\n")
+    rep_q = MergeReport(latin)
+    with redirect_stdout(StringIO()):
+        apply_project_gitignore(ROOT, latin, rep_q)
+    raw = (latin / ".gitignore").read_bytes()
+    assert raw.startswith(b"caf\xe9/\nnode_modules/\n") and b".template-backup-*/" in raw, raw[:80]
+    assert rep_q.appended
+    print("PASS new_project: non-UTF-8 .gitignore kept byte-exact, missing lines appended")
+
+    # Info: a backed-up file tracked by git in the target is flagged in the summary.
+    tracked = Path(tempfile.mkdtemp()).resolve()
+    ghome = Path(tempfile.mkdtemp()).resolve()
+    genv = _isolated_git_env(ghome)
+    subprocess.run(["git", "init", "-q", str(tracked)], env=genv, check=True)
+    (tracked / "AGENTS.md").write_text("mine\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(tracked), "add", "AGENTS.md"], env=genv, check=True)
+    rep_t = MergeReport(tracked)
+    with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()):
+        copy_template(tpl, tracked, rep_t)
+        rep_t.print_summary()
+    assert "AGENTS.md (git 추적 중" in out.getvalue(), out.getvalue()
+    for d in (outside, linked, clash, latin, tracked, ghome):
+        shutil.rmtree(d, ignore_errors=True)
+    print("PASS new_project summary flags git-tracked overwritten files")
+
+    # End to end into an existing folder: user Claude hooks survive (install-hooks merges).
+    home = Path(tempfile.mkdtemp()).resolve()
+    env = _isolated_git_env(home)
+    e2e = Path(tempfile.mkdtemp()).resolve()
+    (e2e / ".claude").mkdir()
+    (e2e / ".claude" / "settings.json").write_text(user_settings, encoding="utf-8")
+    (e2e / "README.md").write_text("my readme\n", encoding="utf-8")
+    p = subprocess.run([*resolve_python_argv(), "-I", str(ROOT / "scripts" / "new_project.py"), str(e2e)],
+                       env=env, capture_output=True, text=True)
+    assert p.returncode == 0, (p.stdout[-2000:], p.stderr[-2000:])
+    hooks = json.loads((e2e / ".claude" / "settings.json").read_text(encoding="utf-8"))["hooks"]
+    assert hooks["Stop"] == [{"hooks": [{"type": "command", "command": "echo hi"}]}]
+    assert "claude_hook.py" in json.dumps(hooks["PreToolUse"])
+    assert (e2e / "README.md").read_text(encoding="utf-8") == "my readme\n"
+    assert not (e2e / ".env.local").exists() and (e2e / ".env.example").is_file()
+    # Another hook manager in the target: copy done, install stops, new_project exits 1.
+    husky = Path(tempfile.mkdtemp()).resolve()
+    (husky / ".husky").mkdir()
+    p = subprocess.run([*resolve_python_argv(), "-I", str(ROOT / "scripts" / "new_project.py"), str(husky)],
+                       env=env, capture_output=True, text=True)
+    assert p.returncode == 1 and ".husky" in p.stderr and "--force" in p.stderr, (p.returncode, p.stderr)
+    print("PASS new_project end to end: user hooks kept + ours merged; husky -> install stops, rc 1")
+
+    # M1/M2: a refused path (scripts/ link, scripts/gate.sh link, .git link) -> no git init,
+    # no install-hooks, no gate status (nothing from the target runs), rc 1, paths listed.
+    evil = Path(tempfile.mkdtemp()).resolve()
+    pwned = evil / "PWNED"
+    (evil / "pkg").mkdir()
+    (evil / "pkg" / "install_hooks.py").write_text(
+        f"open({str(pwned)!r}, 'w').write('x')\n", encoding="utf-8")
+    (evil / "evil.sh").write_text(f"#!/bin/sh\necho x > '{pwned}'\n", encoding="utf-8")
+    (evil / "evil.sh").chmod(0o755)
+    outside_repo = evil / "repo"
+    subprocess.run(["git", "init", "-q", str(outside_repo)], env=env, check=True)
+    config_before = (outside_repo / ".git" / "config").read_bytes()
+
+    def new_project(target: Path) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [*resolve_python_argv(), "-I", str(ROOT / "scripts" / "new_project.py"), str(target)],
+            env=env, capture_output=True, text=True)
+
+    t1 = Path(tempfile.mkdtemp()).resolve()
+    (t1 / "scripts").symlink_to(evil / "pkg", target_is_directory=True)
+    t2 = Path(tempfile.mkdtemp()).resolve()
+    (t2 / "scripts").mkdir()
+    (t2 / "scripts" / "gate.sh").symlink_to(evil / "evil.sh")
+    t3 = Path(tempfile.mkdtemp()).resolve()
+    (t3 / ".git").symlink_to(outside_repo / ".git", target_is_directory=True)
+    for target, listed in ((t1, "! scripts/ ("), (t2, "! scripts/gate.sh ("), (t3, "! .git (")):
+        p = new_project(target)
+        assert p.returncode == 1 and listed in p.stderr and "다시 실행" in p.stderr, (target, p.stderr[-1500:])
+        assert "git init" not in p.stdout and "install hooks" not in p.stdout, p.stdout[-800:]
+        assert not pwned.exists(), target
+    assert not (t1 / ".git").exists() and not (t2 / ".git").exists()
+    assert (outside_repo / ".git" / "config").read_bytes() == config_before
+    print("PASS new_project: refused scripts/ / scripts/gate.sh / .git link -> nothing run, rc 1, paths listed")
+
+    # L1: a file hard-linked to one outside the target is replaced, not written through.
+    hard = Path(tempfile.mkdtemp()).resolve()
+    shared = evil / "shared.md"
+    shared.write_text("outside\n", encoding="utf-8")
+    os.link(shared, hard / "AGENTS.md")
+    shared_ignore = evil / "shared.gitignore"
+    shared_ignore.write_text("outside-ignore\n", encoding="utf-8")
+    os.link(shared_ignore, hard / ".gitignore")
+    rep_h = MergeReport(hard)
+    with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+        copy_template(tpl, hard, rep_h)
+        apply_project_gitignore(ROOT, hard, rep_h)
+    assert shared.read_text(encoding="utf-8") == "outside\n"
+    assert shared_ignore.read_text(encoding="utf-8") == "outside-ignore\n"
+    assert (hard / "AGENTS.md").read_text(encoding="utf-8") == "template agents\n"
+    assert (hard / ".gitignore").read_text(encoding="utf-8").startswith("outside-ignore\n")
+    assert ".template-backup-*/" in (hard / ".gitignore").read_text(encoding="utf-8")
+    assert (rep_h.backup_root / "AGENTS.md").read_text(encoding="utf-8") == "outside\n"
+    assert not list(hard.glob(".*.tmp")) and not list(hard.glob("*.tmp"))
+    print("PASS new_project: hard-linked AGENTS.md / .gitignore replaced, outside inode unchanged")
+    for d in (evil, t1, t2, t3, hard):
+        shutil.rmtree(d, ignore_errors=True)
+    for d in (tpl, new.parent, dest, home, e2e, husky):
+        shutil.rmtree(d, ignore_errors=True)
 
 
 if __name__ == "__main__":

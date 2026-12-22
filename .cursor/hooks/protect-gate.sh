@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-exec python3 -I "${SCRIPT_DIR}/protect_gate.py"
+# python3, else python (Windows Git Bash often has only `python`); neither -> fail closed.
+if command -v python3 >/dev/null 2>&1; then PYTHON=python3
+elif command -v python >/dev/null 2>&1; then PYTHON=python
+else
+  echo "protect-gate hook: python3/python not found on PATH (blocked)" >&2
+  exit 1
+fi
+exec "$PYTHON" -I "${SCRIPT_DIR}/protect_gate.py"

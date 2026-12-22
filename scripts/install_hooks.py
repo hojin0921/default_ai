@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -16,9 +17,16 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
 from lib.phase_gate import gate_path, load_gate, mirror_path, save_gate  # noqa: E402
-from lib.python_exec import python_command_string, resolve_python_argv  # noqa: E402
+from lib.python_exec import python_command_string  # noqa: E402
+from lib.safe_path import escape_reason  # noqa: E402
 
 HOOKS_JSON = ROOT / ".cursor" / "hooks.json"
+
+
+def _escape(path: Path, root: Path = ROOT) -> "str | None":
+    """'<rel>: symlink' when a write/chmod of `path` could leave `root`, else None."""
+    kind = escape_reason(root, path)
+    return None if kind is None else f"{path.relative_to(root).as_posix()}: {kind}"
 
 
 def _chmod_exec(path: Path) -> None:
@@ -31,52 +39,96 @@ def _chmod_exec(path: Path) -> None:
         pass
 
 
-def _update_hooks_json(python_cmd: str) -> None:
-    if not HOOKS_JSON.is_file():
-        return
+# Our Cursor hook commands (current `scripts/cursor_hook.py`, older `.cursor/hooks/*`), as a
+# whole path token; a user's `~/bin/cursor_hook.py` or `/x/scripts/cursor_hook.py` is not ours.
+_CURSOR_OUR_HOOK_RE = re.compile(
+    r"""(?:^|[\s"'])(?:\./)?(?:scripts[/\\]cursor_hook\.py|\.cursor[/\\]hooks[/\\]"""
+    r"""(?:gate-check\.sh|protect-gate\.sh|gate_check\.py|protect_gate\.py|session_start\.py))"""
+    r"""(?=$|[\s"';|&])"""
+)
+
+
+def cursor_hook_entries(python_cmd: str) -> "dict[str, list[dict]]":
+    """Our Cursor hook entries (sessionStart handoff + phase-gate checks)."""
 
     def hook_cmd(name: str) -> str:
         return f"{python_cmd} -I scripts/cursor_hook.py {name}"  # -I: no PYTHONPATH/user site
 
-    data = {
-        "version": 1,
-        "hooks": {
-            "sessionStart": [
-                {
-                    "command": hook_cmd("session_start"),
-                    "timeout": 10,
-                }
-            ],
-            "preToolUse": [
-                {
-                    "command": hook_cmd("protect_gate"),
-                    "matcher": "Write|StrReplace|Delete",
-                    "failClosed": True,
-                    "timeout": 10,
-                },
-                {
-                    "command": hook_cmd("gate_check"),
-                    "matcher": "Write|StrReplace|Delete",
-                    "failClosed": True,
-                    "timeout": 10,
-                },
-                {
-                    "command": hook_cmd("gate_check"),
-                    "matcher": "Shell",
-                    "failClosed": True,
-                    "timeout": 10,
-                },
-            ],
-            "beforeShellExecution": [
-                {
-                    "command": hook_cmd("gate_check"),
-                    "failClosed": True,
-                    "timeout": 10,
-                }
-            ],
-        },
+    return {
+        "sessionStart": [
+            {
+                "command": hook_cmd("session_start"),
+                "timeout": 10,
+            }
+        ],
+        "preToolUse": [
+            {
+                "command": hook_cmd("protect_gate"),
+                "matcher": "Write|StrReplace|Delete",
+                "failClosed": True,
+                "timeout": 10,
+            },
+            {
+                "command": hook_cmd("gate_check"),
+                "matcher": "Write|StrReplace|Delete",
+                "failClosed": True,
+                "timeout": 10,
+            },
+            {
+                "command": hook_cmd("gate_check"),
+                "matcher": "Shell",
+                "failClosed": True,
+                "timeout": 10,
+            },
+        ],
+        "beforeShellExecution": [
+            {
+                "command": hook_cmd("gate_check"),
+                "failClosed": True,
+                "timeout": 10,
+            }
+        ],
     }
-    HOOKS_JSON.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def is_our_cursor_hook(entry: object) -> bool:
+    return isinstance(entry, dict) and bool(
+        _CURSOR_OUR_HOOK_RE.search(str(entry.get("command") or ""))
+    )
+
+
+def merge_cursor_hooks(data: dict, python_cmd: str) -> dict:
+    """Replace only our entries; keep other keys, events, and user hooks (in order)."""
+    merged = {"version": 1, **data}
+    hooks = dict(merged.get("hooks") or {})
+    for event, ours in cursor_hook_entries(python_cmd).items():
+        current = hooks.get(event)
+        kept = [e for e in current if not is_our_cursor_hook(e)] if isinstance(current, list) else []
+        hooks[event] = kept + ours
+    merged["hooks"] = hooks
+    return merged
+
+
+def _update_hooks_json(python_cmd: str, path: Path = HOOKS_JSON) -> "str | None":
+    """Merge our hooks into .cursor/hooks.json (if present). Returns why it was skipped, or None."""
+    escaped = _escape(path)
+    if escaped:
+        print(f"Warning: {escaped}; left unchanged (never written through a link).")
+        return escaped
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        print(f"Warning: {path} unreadable ({exc}); left unchanged. Fix it and rerun install-hooks.")
+        return f"{path.name} unreadable"
+    if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
+        print(f"Warning: {path} has an unexpected shape; left unchanged.")
+        return f"{path.name} has an unexpected shape"
+    text = json.dumps(merge_cursor_hooks(data, python_cmd), ensure_ascii=False, indent=2) + "\n"
+    if path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
+    return None
 
 
 def _apply_vscode_explorer_settings() -> None:
@@ -101,9 +153,16 @@ _CLAUDE_OUR_HOOK_RE = re.compile(
 )
 
 
-def claude_hook_entries(python_cmd: str) -> "dict[str, list[dict]]":
+# Claude Code runs hook commands in sh (Git Bash on Windows): pick python3, else python, at
+# run time, so the committed settings.json works on every machine (no install-time path).
+CLAUDE_PYTHON = '"$(command -v python3 || command -v python || echo python3)"'
+
+
+def claude_hook_entries(python_cmd: str = CLAUDE_PYTHON) -> "dict[str, list[dict]]":
     """Our Claude Code hook entries (SessionStart handoff + PreToolUse phase gate)."""
-    handoff_cmd = f"{python_cmd} -I scripts/handoff_session_context.py --format claude-json"
+    handoff_cmd = (
+        f'{python_cmd} -I "$CLAUDE_PROJECT_DIR/scripts/handoff_session_context.py" --format claude-json'
+    )
     # `|| exit 2`: python missing (127), file missing, SyntaxError (1) all block the call.
     gate_cmd = f'{python_cmd} -I "$CLAUDE_PROJECT_DIR/scripts/claude_hook.py" || exit 2'
     return {
@@ -147,7 +206,7 @@ def _without_our_hooks(entries: object) -> list:
     return out
 
 
-def merge_claude_settings(data: dict, python_cmd: str) -> dict:
+def merge_claude_settings(data: dict, python_cmd: str = CLAUDE_PYTHON) -> dict:
     """Replace only our hook objects; keep other keys, events, and user hooks."""
     merged = dict(data)
     hooks = dict(merged.get("hooks") or {})
@@ -174,9 +233,13 @@ def _warn_disabled_hooks(root: Path) -> None:
             )
 
 
-def _update_claude_settings(python_cmd: str, root: Path = ROOT) -> "str | None":
+def _update_claude_settings(root: Path = ROOT) -> "str | None":
     """Merge our hooks into .claude/settings.json. Returns why it was skipped, or None."""
     path = root / ".claude" / "settings.json"
+    escaped = _escape(path, root)
+    if escaped:
+        print(f"Warning: {escaped}; left unchanged (never written through a link).")
+        return escaped
     if not path.parent.is_dir():
         return ".claude/ not found"
     data: dict = {}
@@ -189,7 +252,7 @@ def _update_claude_settings(python_cmd: str, root: Path = ROOT) -> "str | None":
         if not isinstance(data, dict) or not isinstance(data.get("hooks", {}), dict):
             print(f"Warning: {path} has an unexpected shape; left unchanged.")
             return f"{path.name} has an unexpected shape"
-    merged = merge_claude_settings(data, python_cmd)
+    merged = merge_claude_settings(data)
     text = json.dumps(merged, ensure_ascii=False, indent=2) + "\n"
     if not path.is_file() or path.read_text(encoding="utf-8") != text:
         path.write_text(text, encoding="utf-8")
@@ -214,9 +277,61 @@ def _sync_gate_state() -> None:
         print(f"Gate: synced .cursor/gate.json and mirror ({mirror or 'no git: file only'})")
 
 
-def main() -> int:
+def _git_out(*args: str) -> "str | None":
+    proc = subprocess.run(["git", *args], capture_output=True, text=True)
+    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+def _same_path(a: Path, b: Path) -> bool:
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return a.resolve() == b.resolve()
+
+
+def preflight(root: Path = ROOT, force: bool = False) -> "str | None":
+    """Why install must stop before touching git config, or None to go ahead."""
+    top = _git_out("rev-parse", "--show-toplevel")
+    if top is None:
+        return f"{root} is not a git repository. Run `git init` first."
+    if not _same_path(Path(top), root):
+        return (
+            f"This template is inside another git repository ({top}), not at its root.\n"
+            "Monorepo / subfolder install is not supported: copy the template to a repo root "
+            "(or `git init` this folder as its own repo)."
+        )
+    if force:
+        return None
+    reasons = []
+    current = _git_out("config", "--get", "core.hooksPath")
+    if current and not _same_path(root / current, root / ".githooks"):
+        reasons.append(f"core.hooksPath is already set to {current!r}")
+    if (root / ".husky").is_dir():
+        reasons.append(".husky/ exists (husky manages git hooks)")
+    if (root / ".pre-commit-config.yaml").is_file():
+        reasons.append(".pre-commit-config.yaml exists (pre-commit framework)")
+    if not reasons:
+        return None
+    return (
+        "Another git hook manager is in use:\n  - " + "\n  - ".join(reasons) + "\n"
+        "Setting core.hooksPath=.githooks would stop those hooks from running.\n"
+        "Rerun with --force to override (then call their hooks from .githooks yourself)."
+    )
+
+
+def main(argv: "list[str] | None" = None) -> int:
+    parser = argparse.ArgumentParser(description="Install phase-gate git hooks and agent hooks.")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Set core.hooksPath even if another hooksPath / husky / pre-commit is in use.",
+    )
+    args = parser.parse_args(argv)
     os.chdir(ROOT)
-    py_argv = resolve_python_argv()
+    stop = preflight(ROOT, force=args.force)
+    if stop:
+        print(f"install-hooks stopped: {stop}", file=sys.stderr)
+        return 1
     python_cmd = python_command_string()
 
     subprocess.run(["git", "config", "core.hooksPath", ".githooks"], check=True)
@@ -240,18 +355,27 @@ def main() -> int:
         ROOT / ".cursor" / "hooks" / "session_start.py",
         ROOT / "scripts" / "handoff_session_context.py",
     ]
+    chmod_failed = False
     for path in executables:
-        if path.is_file():
+        escaped = _escape(path)
+        if escaped:
+            print(f"FAILED to chmod +x ({escaped}): left as is; hooks NOT gated (symlink).")
+            chmod_failed = True
+        elif path.is_file():
             _chmod_exec(path)
 
     _sync_gate_state()
-    _update_hooks_json(python_cmd)
-    claude_skipped = _update_claude_settings(python_cmd)
+    cursor_skipped = _update_hooks_json(python_cmd)
+    claude_skipped = _update_claude_settings()
     _warn_disabled_hooks(ROOT)
     _apply_vscode_explorer_settings()
 
     print("Installed: core.hooksPath=.githooks")
     print(f"Python for hooks: {python_cmd}")
+    if cursor_skipped:
+        print(
+            f"FAILED to install Cursor hooks ({cursor_skipped}): Cursor tool calls are NOT gated."
+        )
     if claude_skipped:
         print("Chat handoff: Cursor sessionStart only")
         print(
@@ -271,6 +395,8 @@ def main() -> int:
     if proc.stdout.strip():
         print(proc.stdout.strip())
     # No .claude/ at all: a Cursor-only project, not an error. A broken settings file is.
+    if cursor_skipped or chmod_failed:
+        return 1
     return 1 if claude_skipped and claude_skipped != ".claude/ not found" else 0
 
 

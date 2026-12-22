@@ -4,17 +4,23 @@
 from __future__ import annotations
 
 import argparse
+import filecmp
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
+from install_hooks import is_our_claude_hook, is_our_cursor_hook  # noqa: E402
 from lib.python_exec import resolve_python_argv  # noqa: E402
+from lib.safe_path import SYMLINK, escape_reason  # noqa: E402
 
 EXCLUDE_NAMES = frozenset({".git", ".project-skeleton"})
 # Blank docs for a new project (template's own docs/ describe the template itself).
@@ -25,10 +31,11 @@ EXCLUDE_REL = frozenset(
         ".cursor/gate.json",
         ".cursor/handoff.md",
         ".vscode/settings.json",  # regenerated from settings.json.project
-        ".env",
-        ".env.local",
+        ".claude/settings.local.json",  # personal Claude Code settings (may hold tokens)
     }
 )
+# Env files are secrets, at any depth; only these documented samples are copied.
+ENV_SAMPLES = frozenset({".env.example", ".env.sample"})
 PLANS_REL = (".cursor", "plans")
 # Only blank templates are copied from .cursor/plans/ (template dev plans stay here).
 PLANS_KEEP = frozenset({".gitkeep", "_template.md", "_design-template.md"})
@@ -49,7 +56,7 @@ def should_exclude(src: Path, rel: Path) -> bool:
     rel_posix = rel.as_posix()
     if rel_posix in EXCLUDE_REL:
         return True
-    if len(parts) == 1 and parts[0].startswith(".env.") and parts[0].endswith(".local"):
+    if parts and parts[-1].startswith(".env") and parts[-1] not in ENV_SAMPLES:
         return True
     if len(parts) == 3 and parts[:2] == PLANS_REL and parts[2] not in PLANS_KEEP:
         return True
@@ -63,13 +70,147 @@ def should_exclude(src: Path, rel: Path) -> bool:
         return True
     if parts and parts[-1] == ".DS_Store":
         return True
-    if "__pycache__" in parts:
+    if "__pycache__" in parts or (parts and parts[-1].endswith(".pyc")):
         return True
     return False
 
 
-def apply_project_gitignore(template_root: Path, dest: Path) -> None:
-    """Replace .gitignore with the copied-project variant (AI files stay local)."""
+# Existing target folder: kept as is when present (never backed up or overwritten).
+KEEP_IF_EXISTS = frozenset({"README.md", ".vscode/settings.json"})
+# Kept (after a backup) so install-hooks merges our hooks into the user's own hooks.
+MERGED_BY_INSTALL = frozenset({".claude/settings.json", ".cursor/hooks.json"})
+BACKUP_PREFIX = ".template-backup-"
+SYMLINK_REASON = "심볼릭 링크 — 건드리지 않음"
+
+
+def unsafe_reason(dest: Path, target: Path) -> "str | None":
+    """Why writing `target` could land outside `dest` (a symlink on the way), else None.
+
+    `dest` is already resolved (expand_path); see lib.safe_path.escape_reason.
+    """
+    kind = escape_reason(dest, target)
+    if kind is None:
+        return None
+    return SYMLINK_REASON if kind == SYMLINK else "대상 폴더 밖으로 이어짐 — 건드리지 않음"
+
+
+def replace_file(target: Path, fill) -> None:
+    """Build the new content in a temp file beside `target`, then swap it in.
+
+    The old directory entry is replaced, not written through, so a hard link to the same
+    inode elsewhere (outside the target folder) keeps its content.
+    """
+    fd, tmp = tempfile.mkstemp(dir=str(target.parent), prefix=f".{target.name}.", suffix=".tmp")
+    os.close(fd)
+    try:
+        fill(Path(tmp))
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _has_our_hooks(path: Path, rel: str) -> bool:
+    """True when install-hooks already merged our hooks here (re-run: no new backup)."""
+    try:
+        hooks = json.loads(path.read_text(encoding="utf-8")).get("hooks")
+    except (OSError, UnicodeDecodeError, ValueError, AttributeError):
+        return False
+    if not isinstance(hooks, dict):
+        return False
+    for entries in hooks.values():
+        for entry in entries if isinstance(entries, list) else []:
+            if rel == ".cursor/hooks.json" and is_our_cursor_hook(entry):
+                return True
+            inner = entry.get("hooks") if isinstance(entry, dict) else None
+            if rel == ".claude/settings.json" and isinstance(inner, list):
+                if any(is_our_claude_hook(h) for h in inner):
+                    return True
+    return False
+
+
+def _git_tracked(dest: Path, rel: str) -> bool:
+    if not (dest / ".git").exists():
+        return False
+    try:
+        proc = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "-C", str(dest),
+             "ls-files", "--error-unmatch", "--", rel],
+            capture_output=True, text=True, check=False,
+        )
+    except OSError:
+        return False
+    return proc.returncode == 0
+
+
+def refuse(report: "MergeReport | None", rel: str, reason: str) -> None:
+    """Record a destination path that was not written (symlink or type conflict)."""
+    if report is not None:
+        report.refused.append(f"{rel} ({reason})")
+    print(f"경고: {rel} 건너뜀 ({reason})", file=sys.stderr)
+
+
+class MergeReport:
+    """What happened to files that already existed in a non-empty target folder."""
+
+    def __init__(self, dest: Path) -> None:
+        self.dest = dest
+        self.backup_root = dest / f"{BACKUP_PREFIX}{time.strftime('%Y%m%d-%H%M%S')}"
+        self._backup_ready = False
+        gitignore = dest / ".gitignore"
+        self.had_gitignore = gitignore.is_file() and not os.path.islink(gitignore)
+        self.appended: list[str] = []
+        self.skipped: list[str] = []
+        self.backed_up: list[str] = []
+        self.merged: list[str] = []
+        self.refused: list[str] = []
+
+    def backup(self, rel: str) -> None:
+        if not self._backup_ready:
+            # A fresh folder we create ourselves: never reuse a pre-existing path/link.
+            base, n = self.backup_root, 1
+            while os.path.lexists(self.backup_root):
+                self.backup_root = base.with_name(f"{base.name}-{n}")
+                n += 1
+            self.backup_root.mkdir()
+            self._backup_ready = True
+        target = self.backup_root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(self.dest / rel, target, follow_symlinks=False)
+
+    def print_summary(self) -> None:
+        print("")
+        print("기존 폴더 병합 결과:")
+        print(f"  .gitignore 에 추가한 줄: {len(self.appended)}")
+        for line in self.appended:
+            print(f"    + {line}")
+        for label, items in (
+            ("건너뜀 (기존 파일 유지)", self.skipped),
+            ("백업 후 덮어씀", self.backed_up),
+            ("백업 후 유지 (install-hooks 가 훅 병합)", self.merged),
+        ):
+            print(f"  {label}: {len(items)}")
+            for rel in items:
+                note = " (git 추적 중 — 커밋에 포함될 수 있음)" if (
+                    items is self.backed_up and _git_tracked(self.dest, rel)) else ""
+                print(f"    - {rel}{note}")
+        print(f"  건너뜀 (심볼릭 링크·종류 충돌, 건드리지 않음): {len(self.refused)}")
+        for item in self.refused:
+            print(f"    ! {item}")
+        if self.backed_up or self.merged:
+            print(f"  백업 위치: {self.backup_root}")
+
+
+def apply_project_gitignore(
+    template_root: Path, dest: Path, report: "MergeReport | None" = None
+) -> None:
+    """Replace .gitignore with the copied-project variant (AI files stay local).
+
+    An existing project's own .gitignore is kept; only missing lines are appended.
+    """
     src = template_root / PROJECT_GITIGNORE
     if not src.is_file():
         print(
@@ -77,11 +218,40 @@ def apply_project_gitignore(template_root: Path, dest: Path) -> None:
             file=sys.stderr,
         )
         return
-    shutil.copy2(src, dest / ".gitignore")
+    target = dest / ".gitignore"
+    reason = unsafe_reason(dest, target)
+    if reason is None and target.exists() and not target.is_file():
+        reason = "같은 이름의 폴더가 있음 — 건드리지 않음"
+    if reason:
+        refuse(report, ".gitignore", reason)
+        return
+    if report is not None and report.had_gitignore:
+        # surrogateescape: non-UTF-8 bytes in the user's file round-trip unchanged.
+        current = target.read_text(encoding="utf-8", errors="surrogateescape")
+        have = {line.strip() for line in current.splitlines()}
+        missing = []
+        for line in src.read_text(encoding="utf-8").splitlines():
+            if line.strip() and line.strip() not in have:
+                missing.append(line)
+                have.add(line.strip())
+        if missing:
+            sep = "" if not current or current.endswith("\n") else "\n"
+            block = "\n".join(["", f"# Added from template {PROJECT_GITIGNORE}", *missing])
+            def fill(tmp: Path) -> None:
+                tmp.write_text(current + sep + block + "\n", encoding="utf-8", errors="surrogateescape")
+                shutil.copymode(target, tmp)
+
+            replace_file(target, fill)
+        report.appended.extend(missing)
+        print(f"적용: {PROJECT_GITIGNORE} → .gitignore (기존 줄 유지, 빠진 줄 {len(missing)}개 추가)")
+        return
+    shutil.copy2(src, target)
     print(f"적용: {PROJECT_GITIGNORE} → .gitignore (AI 파일은 git 제외)")
 
 
-def apply_project_docs(template_root: Path, dest: Path) -> None:
+def apply_project_docs(
+    template_root: Path, dest: Path, report: "MergeReport | None" = None
+) -> None:
     """Write blank docs skeletons. Existing files in dest are kept (no overwrite)."""
     src_root = template_root / SKELETON_DIR / "docs"
     if not src_root.is_dir():
@@ -89,6 +259,10 @@ def apply_project_docs(template_root: Path, dest: Path) -> None:
         return
     for src in sorted(src_root.rglob("*.md")):
         target = dest / "docs" / src.relative_to(src_root)
+        reason = unsafe_reason(dest, target)
+        if reason:
+            refuse(report, target.relative_to(dest).as_posix(), reason)
+            continue
         if target.exists():
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -96,7 +270,9 @@ def apply_project_docs(template_root: Path, dest: Path) -> None:
     print(f"적용: {SKELETON_DIR}/docs → docs/ (빈 양식, 기존 파일은 유지)")
 
 
-def apply_project_vscode_settings(template_root: Path, dest: Path) -> None:
+def apply_project_vscode_settings(
+    template_root: Path, dest: Path, report: "MergeReport | None" = None
+) -> None:
     """Hide AI tooling from Cursor/VS Code file explorer (workspace settings)."""
     src = template_root / PROJECT_VSCODE_SETTINGS
     if not src.is_file():
@@ -105,33 +281,72 @@ def apply_project_vscode_settings(template_root: Path, dest: Path) -> None:
             file=sys.stderr,
         )
         return
+    reason = unsafe_reason(dest, dest / ".vscode" / "settings.json")
+    if reason:
+        refuse(report, ".vscode/settings.json", reason)
+        return
+    if report is not None and (dest / ".vscode" / "settings.json").exists():
+        report.skipped.append(".vscode/settings.json")
+        print("건너뜀: .vscode/settings.json 이 이미 있습니다 (기존 설정 유지)")
+        return
     target_dir = dest / ".vscode"
     target_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(src, target_dir / "settings.json")
     print(f"적용: {PROJECT_VSCODE_SETTINGS} → .vscode/settings.json (탐색기에서 AI 파일 숨김)")
 
 
-def copy_template(template_root: Path, dest: Path) -> None:
-    def ignore(directory: str, names: list[str]) -> set[str]:
-        dir_path = Path(directory)
-        ignored: set[str] = set()
-        for name in names:
-            rel = dir_path.relative_to(template_root) / name
-            if should_exclude(template_root, rel):
-                ignored.add(name)
-        return ignored
+def copy_template(template_root: Path, dest: Path, report: "MergeReport | None" = None) -> None:
+    """Copy the template. With `report` (existing folder), files already there are kept,
+    merged later, or backed up before being overwritten (see MergeReport)."""
 
-    dest.mkdir(parents=True, exist_ok=True)
-    for item in template_root.iterdir():
-        rel = item.relative_to(template_root)
-        if should_exclude(template_root, rel):
-            continue
-        target = dest / item.name
-        if item.is_dir():
-            shutil.copytree(item, target, dirs_exist_ok=True, ignore=ignore)
+    def copy_file(src: Path, target: Path) -> None:
+        rel = target.relative_to(dest).as_posix()
+        reason = unsafe_reason(dest, target)
+        if reason is None and target.is_dir():
+            reason = "같은 이름의 폴더가 있음 — 건드리지 않음"
+        if reason:
+            refuse(report, rel, reason)
+            return
+        if report is not None and target.is_file():
+            if rel == ".gitignore" and report.had_gitignore:
+                return  # merged by apply_project_gitignore
+            if rel in KEEP_IF_EXISTS:
+                report.skipped.append(rel)
+                return
+            if rel in MERGED_BY_INSTALL:
+                # Kept, not overwritten; install-hooks only swaps our entries. Back up the
+                # user's original once (not again when our hooks are already merged in).
+                if not filecmp.cmp(src, target, shallow=False) and not _has_our_hooks(target, rel):
+                    report.backup(rel)
+                report.merged.append(rel)
+                return
+            if not filecmp.cmp(src, target, shallow=False):
+                report.backup(rel)
+                report.backed_up.append(rel)
+        if target.is_file():
+            replace_file(target, lambda tmp: shutil.copy2(src, tmp))
         else:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(item, target)
+            shutil.copy2(src, target)
+
+    # Own walk (not copytree) so every destination folder is checked for symlinks first.
+    dest.mkdir(parents=True, exist_ok=True)
+    for dirpath, dirnames, filenames in os.walk(template_root):
+        src_dir = Path(dirpath)
+        rel_dir = src_dir.relative_to(template_root)
+        dirnames[:] = sorted(d for d in dirnames if not should_exclude(template_root, rel_dir / d))
+        dst_dir = dest / rel_dir
+        if rel_dir.parts:
+            reason = unsafe_reason(dest, dst_dir)
+            if reason is None and dst_dir.exists() and not dst_dir.is_dir():
+                reason = "같은 이름의 파일이 있음 — 건드리지 않음"
+            if reason:
+                refuse(report, rel_dir.as_posix() + "/", reason)
+                dirnames[:] = []
+                continue
+            dst_dir.mkdir(exist_ok=True)
+        for name in sorted(filenames):
+            if not should_exclude(template_root, rel_dir / name):
+                copy_file(src_dir / name, dst_dir / name)
 
 
 def prompt_destination() -> Path:
@@ -153,14 +368,13 @@ def prompt_destination() -> Path:
     return parent / name
 
 
-def run_install(dest: Path) -> None:
+def run_install(dest: Path) -> int:
     py = resolve_python_argv()
-    if os.name == "nt" and (dest / "scripts" / "install_hooks.py").is_file():
-        subprocess.run([*py, "scripts/install_hooks.py"], cwd=str(dest), check=True)
-    elif (dest / "scripts" / "install_hooks.py").is_file():
-        subprocess.run([*py, "scripts/install_hooks.py"], cwd=str(dest), check=True)
-    elif (dest / "scripts" / "install-hooks.sh").is_file():
-        subprocess.run(["./scripts/install-hooks.sh"], cwd=str(dest), check=True)
+    if (dest / "scripts" / "install_hooks.py").is_file():
+        return subprocess.run([*py, "scripts/install_hooks.py"], cwd=str(dest)).returncode
+    if (dest / "scripts" / "install-hooks.sh").is_file():
+        return subprocess.run(["./scripts/install-hooks.sh"], cwd=str(dest)).returncode
+    return 0
 
 
 def run_gate_status(dest: Path) -> None:
@@ -188,17 +402,41 @@ def main(argv: list[str]) -> int:
         print(f"오류: 대상 경로에 같은 이름의 파일이 있습니다: {dest}", file=sys.stderr)
         return 1
 
+    report: "MergeReport | None" = None
     if dest.is_dir() and any(dest.iterdir()):
-        print(f"안내: 기존 폴더에 템플릿 파일을 복사합니다 (같은 이름은 갱신): {dest}", file=sys.stderr)
+        report = MergeReport(dest)
+        print(
+            f"안내: 기존 폴더에 템플릿 파일을 병합합니다 (덮어쓰는 파일은 {BACKUP_PREFIX}*/ 에 백업): {dest}",
+            file=sys.stderr,
+        )
     else:
         print(f"새 폴더 생성: {dest}", file=sys.stderr)
 
     print("")
     print(f"복사 중 → {dest}")
-    copy_template(ROOT, dest)
-    apply_project_gitignore(ROOT, dest)
-    apply_project_docs(ROOT, dest)
-    apply_project_vscode_settings(ROOT, dest)
+    copy_template(ROOT, dest, report)
+    apply_project_gitignore(ROOT, dest, report)
+    apply_project_docs(ROOT, dest, report)
+    apply_project_vscode_settings(ROOT, dest, report)
+    git_reason = unsafe_reason(dest, dest / ".git")
+    if git_reason:
+        refuse(report, ".git", git_reason)
+    if report is not None:
+        report.print_summary()
+
+    refused = list(report.refused) if report is not None else []
+    if git_reason and report is None:
+        refused.append(f".git ({git_reason})")
+    if refused:
+        # Copied scripts/ or .git may lead elsewhere: never run them or git init through them.
+        print(
+            "\n오류: 대상 폴더의 아래 경로가 심볼릭 링크·폴더 밖 경로·종류 충돌이라 건드리지 않았습니다.\n"
+            + "".join(f"  ! {item}\n" for item in refused)
+            + "git init · install-hooks · gate status 를 실행하지 않았습니다 (게이트 미설치).\n"
+            "해결: 위 링크를 지우거나 실제 파일·폴더로 바꾼 뒤 같은 명령을 다시 실행하세요.",
+            file=sys.stderr,
+        )
+        return 1
 
     os.chdir(dest)
     print("")
@@ -209,7 +447,15 @@ def main(argv: list[str]) -> int:
 
     print("")
     print("install hooks")
-    run_install(dest)
+    install_rc = run_install(dest)
+    if install_rc != 0:
+        print(
+            f"\n오류: install-hooks 실패 (exit {install_rc}). 위 메시지를 확인하세요. 파일 복사는 끝났습니다.\n"
+            "  다른 git 훅 관리자(husky·pre-commit·core.hooksPath)를 덮어써도 되면: "
+            "scripts/install-hooks.sh --force (Windows: scripts\\install-hooks.cmd --force)",
+            file=sys.stderr,
+        )
+        return 1
 
     print("")
     print("gate status")
