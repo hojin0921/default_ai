@@ -59,6 +59,8 @@ def should_exclude(src: Path, rel: Path) -> bool:
             return True
         if len(parts) == 3 and parts[1] == "decisions" and re.match(r"\d{3}-.*\.md$", parts[2]):
             return True
+    if parts[:2] == (".claude", "worktrees"):  # subagent isolation worktrees
+        return True
     if parts and parts[-1] == ".DS_Store":
         return True
     if "__pycache__" in parts:

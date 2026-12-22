@@ -4,6 +4,9 @@
 # Phase gate view (source of truth: .git/phase-gate.json mirror, written by gate.sh)
 .cursor/gate.json
 
+# Claude Code isolation worktrees (subagents)
+.claude/worktrees/
+
 # Generated per-project chat handoff (gate next-phase / handoff)
 # .cursor/handoff.md
 # .env.local

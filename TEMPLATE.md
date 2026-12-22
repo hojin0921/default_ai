@@ -16,7 +16,7 @@ Human(목표·채팅 승인·사용자 테스트)
 |----|------|------|
 | Rules | `AGENTS.md`, `.cursor/rules/` | AI 행동 |
 | Skills | `.cursor/skills/` · `.claude/skills/` · `.agents/skills/` (내용 동일) | 킥오프·Phase·gate + **시니어 역할** |
-| Hooks | `.cursor/hooks.json` | 구현/커밋 차단 · `gate.json` 직접 수정 차단 |
+| Hooks | `.cursor/hooks.json`, `.claude/settings.json` (Claude Code PreToolUse) | 구현/커밋 차단 · `gate.json` 직접 수정 차단 |
 | Docs | `docs/` | 프로젝트 지식 |
 | Plans | `.cursor/plans/` | 전체 Plan + Phase 상세 |
 | Tests | AI Verify + User Test Guide + 실행 가이드 | 검증·실행 |

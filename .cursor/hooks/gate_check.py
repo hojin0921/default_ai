@@ -19,146 +19,18 @@ _spec = importlib.util.spec_from_file_location(
 sys.modules["lib"] = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(sys.modules["lib"])
 
-import json  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
-from lib.phase_gate import (  # noqa: E402
-    allow,
-    can_commit,
-    can_write_code,
-    code_write_block_hint,
-    deny,
-    emit,
-    extract_tool_path,
-    find_repo_root,
-    gate_cli_hint,
-    is_code_path,
-    is_gate_file,
-    is_gate_infra_path,
-    load_gate,
-    read_stdin_json,
-    shell_disables_gate,
-    shell_is_git_commit,
-    shell_mutates_gate,
-    shell_writes_code,
-)
+from lib.gate_hook import decide_pre_tool  # noqa: E402
+from lib.phase_gate import allow, deny, emit, find_repo_root, read_stdin_json  # noqa: E402
 
 
 def main() -> None:
-    payload = read_stdin_json()
-    root = find_repo_root(ROOT)
-    gate = load_gate(root)
-
-    tool = str(payload.get("tool_name") or payload.get("tool") or "")
-    hook_event = str(payload.get("hook_event_name") or "")
-    tool_input = payload.get("tool_input") or {}
-    if isinstance(tool_input, str):
-        try:
-            tool_input = json.loads(tool_input)
-        except json.JSONDecodeError:
-            tool_input = {}
-
-    command = ""
-    if isinstance(tool_input, dict):
-        command = str(tool_input.get("command") or "")
-    if not command:
-        command = str(payload.get("command") or "")
-
-    if hook_event == "beforeShellExecution" or (tool in ("Shell", "Bash") and command):
-        if shell_mutates_gate(command):
-            emit(
-                deny(
-                    "phase-gate: do not edit .cursor/gate.json or its mirror (.git/phase-gate.json) "
-                    f"via shell. After an explicit human chat choice, run {gate_cli_hint()} … "
-                    "(or ask the human to run the same command)."
-                )
-            )
-            return
-        if gate.get("enabled") and shell_disables_gate(command, root):
-            emit(
-                deny(
-                    "phase-gate: blocked while the gate is enabled: this shell command touches "
-                    "gate tooling (.githooks, .git/hooks, .git/config or git config writes, "
-                    ".cursor/hooks, anything under scripts/) or discards "
-                    "state (git stash, reset --hard, clean -x, "
-                    f"checkout/restore .). A human may run {gate_cli_hint()} off first."
-                )
-            )
-            return
-        if shell_is_git_commit(command) and not can_commit(gate):
-            hint = ""
-            if gate.get("enabled") and gate.get("allow_commit") and not gate.get(
-                "verify_approved"
-            ):
-                hint = " verify_approved=false; run approve-verify before allow-commit."
-            elif gate.get("enabled") and not gate.get("allow_commit"):
-                hint = " allow_commit=false; pick 통과 in chat (approve-verify + allow-commit)."
-            emit(
-                deny(
-                    "phase-gate: git commit blocked."
-                    + hint
-                    + f" Or {gate_cli_hint()} off for Small work."
-                )
-            )
-            return
-        code_path = shell_writes_code(command, root)
-        if code_path and not can_write_code(gate):
-            hint = code_write_block_hint(gate)
-            emit(
-                deny(
-                    f"phase-gate: shell write to code path blocked ({code_path}). "
-                    f"step={gate.get('step')}."
-                    + (f" Hint: {hint}" if hint else "")
-                )
-            )
-            return
-        if hook_event == "beforeShellExecution":
-            emit(allow())
-            return
-
-    path = extract_tool_path(tool_input if isinstance(tool_input, dict) else {})
-    if path and is_gate_file(path, root):
-        emit(
-            deny(
-                "phase-gate: Agent cannot modify .cursor/gate.json or its mirror "
-                "(.git/phase-gate.json) directly. "
-                f"After an explicit human chat choice, run {gate_cli_hint()} … "
-                "(or human runs the same command)."
-            )
-        )
-        return
-
-    if path and gate.get("enabled") and is_gate_infra_path(path, root):
-        emit(
-            deny(
-                f"phase-gate: gate tooling is read-only while the gate is enabled ({path}). "
-                f"A human may run {gate_cli_hint()} off first."
-            )
-        )
-        return
-
-    if path and is_code_path(path, root) and not can_write_code(gate):
-        hint = code_write_block_hint(gate)
-        emit(
-            deny(
-                "phase-gate: code write blocked.\n"
-                f"  enabled={gate.get('enabled')} plan_approved={gate.get('plan_approved')} "
-                f"phase={gate.get('phase')} step={gate.get('step')}\n"
-                f"  explore_approved={gate.get('explore_approved')} "
-                f"document_approved={gate.get('document_approved')} "
-                f"plan_body_approved={gate.get('plan_body_approved')} "
-                f"phase_has_ui={gate.get('phase_has_ui')} "
-                f"design_spec_approved={gate.get('design_spec_approved')} "
-                f"verify_approved={gate.get('verify_approved')}\n"
-                + (f"  Hint: {hint}\n" if hint else "")
-                + "  Each Delivery step needs its specialist + approve-* before advance."
-            )
-        )
-        return
-
-    emit(allow())
+    # Decision logic is shared with the Claude Code hook (scripts/lib/gate_hook.py).
+    reason = decide_pre_tool(read_stdin_json(), find_repo_root(ROOT))
+    emit(deny(reason) if reason else allow())
 
 
 if __name__ == "__main__":

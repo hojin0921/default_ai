@@ -45,8 +45,12 @@ def resolve_python_argv() -> list[str]:
 
 
 def python_command_string() -> str:
-    """Single string for hooks.json (e.g. 'python3' or 'py -3')."""
-    return " ".join(resolve_python_argv())
+    """Single string for hooks.json (e.g. 'python3' or 'py -3').
+
+    A path with spaces (e.g. C:\\Program Files\\Python\\python.exe) is double-quoted.
+    """
+    argv = resolve_python_argv()
+    return " ".join(f'"{a}"' if " " in a and not a.startswith('"') else a for a in argv)
 
 
 def _python_ok(argv: Sequence[str]) -> bool:

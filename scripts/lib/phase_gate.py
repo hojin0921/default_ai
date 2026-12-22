@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import fnmatch
 import functools
-import glob
 import json
 import os
 import re
@@ -285,8 +284,17 @@ def normalize_rel(path: str, root: Path | None = None) -> str:
 # Gate tooling: Agent edits are blocked while the gate is enabled (human runs `off` first).
 # All of `scripts/` counts (any file, extension, or new subdirectory such as a planted
 # `scripts/json.py` or `scripts/sitecustomize/`): hooks and pre-commit run from there.
+# `.claude/settings*.json` hold the Claude Code hooks (and `disableAllHooks`); the rest of
+# `.claude/` (skills, agents, isolation worktrees) stays editable.
 GATE_INFRA_DIRS = (".githooks/", ".git/hooks/", ".cursor/hooks/", "scripts/")
-GATE_INFRA_FILES = (".git/config", ".cursor/hooks.json")
+GATE_INFRA_FILES = (
+    ".git/config",
+    ".cursor/hooks.json",
+    ".claude/settings.json",
+    ".claude/settings.local.json",
+)
+# Claude Code isolation worktrees: `<root>/.claude/worktrees/<name>/` is a full work tree.
+WORKTREES_REL = ".claude/worktrees/"
 _CASE_INSENSITIVE_FS = sys.platform in ("darwin", "win32")
 _GLOB_CHARS = set("*?[")
 
@@ -295,14 +303,38 @@ def _fold(text: str) -> str:
     return text.casefold() if _CASE_INSENSITIVE_FS else text
 
 
+# Only these variables are expanded in shell paths (never a general expandvars).
+_HOME_VAR_RE = re.compile(
+    r"\$(?:\{(HOME|USERPROFILE|CLAUDE_CONFIG_DIR)\}|(HOME|USERPROFILE|CLAUDE_CONFIG_DIR)\b"
+    r"|env:(HOME|USERPROFILE)\b)",
+    re.I,
+)
+
+
+def _expand_home(text: str) -> str:
+    """`$HOME`, `${HOME}`, `$USERPROFILE`, `$env:USERPROFILE` (and `$CLAUDE_CONFIG_DIR` when
+    set) -> their value, then `~` -> home. Other `$VAR`s stay literal."""
+    if "$" in text:
+        home = os.path.expanduser("~")
+
+        def repl(m: "re.Match[str]") -> str:
+            name = next(g for g in m.groups() if g).upper()
+            if name == "CLAUDE_CONFIG_DIR":
+                return os.environ.get(name) or m.group(0)
+            return os.environ.get(name) or home
+
+        text = _HOME_VAR_RE.sub(repl, text)
+    return os.path.expanduser(text)
+
+
 def _infra_rel(path: str, root: Path | None = None) -> str:
-    """Folded repo-relative path after `..`/symlink/`~` resolution.
+    """Folded repo-relative path after `..`/symlink/`~`/`$HOME` resolution.
 
     Paths inside the git common dir map to `.git/...` (worktrees); a path that contains
     the repo (e.g. `..`, `/`) maps to `.`; other outside paths stay absolute.
     """
     root = (root or find_repo_root()).resolve()
-    text = os.path.expanduser(path.replace("\\", "/"))
+    text = _expand_home(path.replace("\\", "/"))
     full = Path(os.path.normpath(str(root / text)))
     try:
         full = full.resolve()
@@ -323,6 +355,40 @@ def _infra_rel(path: str, root: Path | None = None) -> str:
     return full_s
 
 
+def _strip_worktree(rel: str) -> str | None:
+    """`.claude/worktrees/<name>/rest` -> `rest` (None when `rel` is not inside one)."""
+    prefix = _fold(WORKTREES_REL)
+    if not rel.startswith(prefix):
+        return None
+    rest = rel[len(prefix) :].split("/", 1)
+    return rest[1] if len(rest) == 2 and rest[0] and rest[1] else None
+
+
+def user_claude_settings() -> str:
+    """Folded absolute path of the user-level Claude Code settings (`~/.claude/settings.json`).
+
+    It can switch every hook off (`disableAllHooks`). Resolved per call so tests can set HOME.
+    """
+    return _folded_abs(Path(os.path.expanduser("~")) / ".claude" / "settings.json")
+
+
+def user_claude_settings_paths() -> tuple[str, ...]:
+    """`~/.claude/settings.json` plus `$CLAUDE_CONFIG_DIR/settings.json` when that is set."""
+    out = [user_claude_settings()]
+    config_dir = os.environ.get("CLAUDE_CONFIG_DIR")
+    if config_dir:
+        out.append(_folded_abs(Path(os.path.expanduser(config_dir)) / "settings.json"))
+    return tuple(out)
+
+
+def _folded_abs(path: Path) -> str:
+    try:
+        path = path.resolve()
+    except (OSError, RuntimeError, ValueError):
+        pass
+    return _fold(str(path).replace("\\", "/"))
+
+
 def is_gate_file(path: str, root: Path | None = None) -> bool:
     """gate.json or its mirror (always protected, gate on or off)."""
     if normalize_rel(path, root) == GATE_REL:
@@ -333,6 +399,13 @@ def is_gate_file(path: str, root: Path | None = None) -> bool:
 def is_gate_infra_path(path: str, root: Path | None = None) -> bool:
     """Gate tooling (git hooks, .git/config, Cursor hooks, gate checker code)."""
     rel = _infra_rel(path, root)
+    if rel in user_claude_settings_paths():
+        return True
+    inner = _strip_worktree(rel)
+    return _is_infra_rel(rel) or (inner is not None and _is_infra_rel(inner))
+
+
+def _is_infra_rel(rel: str) -> bool:
     if rel in (_fold(f) for f in GATE_INFRA_FILES):
         return True
     return any(rel == _fold(d.rstrip("/")) or rel.startswith(_fold(d)) for d in GATE_INFRA_DIRS)
@@ -366,6 +439,9 @@ def _hits_gate_infra(path: str, root: Path | None, allow_dot: bool = False) -> b
         return True
     if rel in _protected_ancestors():
         return True
+    if rel.startswith("/") or re.match(r"[a-z]:/", rel, re.I):
+        if any(s.startswith(rel.rstrip("/") + "/") for s in user_claude_settings_paths()):
+            return True  # `rm -rf ~/.claude`
     if _GLOB_CHARS & set(path):
         targets = {_fold(p) for p in _protected_paths()} | _protected_ancestors()
         if any(fnmatch.fnmatchcase(t, rel) for t in targets if t != "."):
@@ -377,15 +453,126 @@ def _hits_gate_infra(path: str, root: Path | None, allow_dot: bool = False) -> b
             if is_gate_infra_path(parent, root):
                 return True
         # Expand against the real tree too, e.g. `rm scripts/n*` hits scripts/new_project.py.
-        base = Path(os.path.expanduser(path.replace("\\", "/")))
+        base = Path(_expand_home(path.replace("\\", "/")))
         pattern = str(base if base.is_absolute() else (root or find_repo_root()) / base)
-        if any(is_gate_infra_path(m, root) for m in glob.glob(pattern)):
+        matches = _bounded_glob(pattern)
+        if matches is None:
+            return True  # too wide to expand in time (`/*/*/*/*/*/*/x`): treat as risky
+        if any(is_gate_infra_path(m, root) for m in matches):
+            return True
+    return False
+
+
+# Bounded glob: a pattern that needs more directory entries or matches than this is
+# treated as risky instead of expanded (the hook must answer well before its timeout).
+_GLOB_MAX_ENTRIES = 20000
+_GLOB_MAX_MATCHES = 2000
+
+
+def _bounded_glob(pattern: str) -> list[str] | None:
+    """Like glob.glob (no `**`, `*` skips dotfiles), or None when over the limits."""
+    text = pattern.replace("\\", "/")
+    drive, rest = os.path.splitdrive(text)
+    current = [drive + "/" if rest.startswith("/") else drive]
+    parts = [p for p in rest.split("/") if p]
+    budget = _GLOB_MAX_ENTRIES
+    for i, part in enumerate(parts):
+        last = i == len(parts) - 1
+        found: list[str] = []
+        for base in current:
+            if not (_GLOB_CHARS & set(part)):
+                cand = base + part if base.endswith("/") or not base else base + "/" + part
+                if os.path.lexists(cand) and (last or os.path.isdir(cand)):
+                    found.append(cand)
+                continue
+            try:
+                entries = os.scandir(base or ".")
+            except OSError:
+                continue
+            with entries:
+                for entry in entries:
+                    budget -= 1
+                    if budget < 0:
+                        return None
+                    if entry.name.startswith(".") and not part.startswith("."):
+                        continue
+                    if not fnmatch.fnmatch(entry.name, part):
+                        continue
+                    try:
+                        if not last and not entry.is_dir():
+                            continue
+                    except OSError:
+                        continue
+                    found.append(base + entry.name if base.endswith("/") or not base
+                                 else base + "/" + entry.name)
+        if len(found) > _GLOB_MAX_MATCHES:
+            return None
+        current = found
+        if not current:
+            return []
+    return current
+
+
+@functools.lru_cache(maxsize=None)
+def _protected_suffixes(root_str: str) -> frozenset[str]:
+    """Every trailing part (`gate.json`, `lib/phase_gate.py`, `hooks`, ...) of protected
+    paths and of existing files under protected dirs, folded. Used when a `cd` target is
+    unknown: the shell could then be in any directory."""
+    root = Path(root_str)
+    rels = set(_protected_paths())
+    budget = _GLOB_MAX_ENTRIES
+    for d in GATE_INFRA_DIRS:
+        top = root / d
+        for dirpath, dirnames, filenames in os.walk(str(top)):
+            dirnames[:] = [n for n in dirnames if n != "__pycache__"]
+            budget -= len(dirnames) + len(filenames)
+            if budget < 0:
+                break
+            rel_dir = Path(dirpath).relative_to(root).as_posix()
+            rels.update(f"{rel_dir}/{n}" for n in (*dirnames, *filenames))
+    out: set[str] = set()
+    for rel in rels:
+        parts = _fold(rel).split("/")
+        out.update("/".join(parts[i:]) for i in range(len(parts)))
+    return frozenset(out)
+
+
+def _unknown_dir_hits_infra(path: str, root: Path) -> bool:
+    """After `cd "$X"` / `cd -`: could relative `path` name gate state or tooling?
+
+    True for `.`/`..`/`*`, any path whose name (or leading dirs) matches the trailing part
+    of a protected path, e.g. `phase-*`, `g*`, `settings.json`, `hooks/x`, `lib/phase_gate.py`.
+    """
+    text = _fold(path.replace("\\", "/"))
+    while text.startswith("./"):
+        text = text[2:]
+    text = text.rstrip("/")
+    parts = text.split("/")
+    if not text or text == "." or ".." in parts:
+        return True
+    suffixes = _protected_suffixes(str(root.resolve()))
+    glob_like = bool(_GLOB_CHARS & set(text))
+    for i in range(1, len(parts) + 1):
+        head = "/".join(parts[:i])
+        if (head in suffixes) if not glob_like else any(
+            fnmatch.fnmatchcase(s, head) for s in suffixes
+        ):
             return True
     return False
 
 
 def is_code_path(path: str, root: Path | None = None) -> bool:
     rel = normalize_rel(path, root)
+    if _is_code_rel(rel):
+        return True
+    # Isolation worktree: `.claude/worktrees/<name>/src/...` is code too.
+    if rel.startswith(WORKTREES_REL):
+        rest = rel[len(WORKTREES_REL) :].split("/", 1)
+        return len(rest) == 2 and bool(rest[0]) and _is_code_rel(rest[1])
+    return False
+
+
+def _is_code_rel(rel: str) -> bool:
     if rel in ("src", "apps", "packages", "lib", "app"):
         return True
     return any(rel == p.rstrip("/") or rel.startswith(p) for p in CODE_PREFIXES)
@@ -515,7 +702,7 @@ def can_commit(gate: dict[str, Any]) -> bool:
 def extract_tool_path(tool_input: dict[str, Any] | None) -> str | None:
     if not tool_input:
         return None
-    for key in ("path", "file_path", "target_file", "filePath"):
+    for key in ("path", "file_path", "target_file", "filePath", "notebook_path"):
         val = tool_input.get(key)
         if isinstance(val, str) and val:
             return val
@@ -552,9 +739,10 @@ _INTERPRETERS = {"python", "python3", "node", "ruby", "perl", "deno", "bun", "ph
 # Commands that only read their file args (when not given -i / redirect into the file).
 _READ_ONLY = {"cat", "less", "more", "head", "tail", "grep", "rg", "egrep", "fgrep", "jq",
               "wc", "diff", "ls", "stat", "file", "bat", "awk", "sed", "code", "open"}
-_GIT_READ = {"diff", "log", "show", "status", "blame", "grep", "ls-files", "cat-file"}
+_GIT_READ = {"diff", "log", "show", "status", "blame", "grep", "ls-files", "cat-file",
+             "check-ignore", "ls-tree", "rev-parse"}
 _GIT_GLOBAL_WITH_VALUE = ("-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path")
-_WRITE_LAST_ARG = {"cp", "rsync", "install", "ln", "scp"}
+_WRITE_LAST_ARG = {"cp", "rsync", "install", "ln", "scp", "ditto"}
 _WRITE_ALL_ARGS = {"touch", "tee", "rm", "rmdir", "truncate", "unlink", "shred",
                    "mv", "chmod", "chown", "chgrp", "mkdir"}
 # `\` before a word char is a Windows path separator, not a shell escape (`.\scripts\x`).
@@ -577,7 +765,17 @@ class _Segment:
 
 def _split_heredocs(text: str) -> tuple[str, list[str]]:
     """Remove terminated heredoc bodies from `text`; return (rest, bodies in order)."""
+    import bisect
+
     lines = text.split("\n")
+    # Line index by content, so each `<<X` finds its delimiter in O(log n), not by a scan
+    # (a command with thousands of unterminated `<<X` must not take quadratic time).
+    exact: dict[str, list[int]] = {}
+    tabbed: dict[str, list[int]] = {}
+    for idx, raw in enumerate(lines):
+        cand = raw.rstrip("\r")
+        exact.setdefault(cand, []).append(idx)
+        tabbed.setdefault(cand.lstrip("\t"), []).append(idx)
     kept: list[str] = []
     bodies: list[str] = []
     i = 0
@@ -586,17 +784,13 @@ def _split_heredocs(text: str) -> tuple[str, list[str]]:
         kept.append(line)
         i += 1
         for m in _HEREDOC_RE.finditer(line):
-            strip_tabs = m.group(1) == "-"
             delim = next(g for g in m.group(2, 3, 4) if g is not None)
-            j = i
-            while j < len(lines):
-                cand = lines[j].rstrip("\r")
-                if (cand.lstrip("\t") if strip_tabs else cand) == delim:
-                    break
-                j += 1
-            if j >= len(lines):
+            positions = (tabbed if m.group(1) == "-" else exact).get(delim, [])
+            k = bisect.bisect_left(positions, i)
+            if k >= len(positions):
                 bodies.append("")  # unterminated: keep lines as commands (conservative)
                 continue
+            j = positions[k]
             bodies.append("\n".join(lines[i:j]))
             i = j + 1
     return "\n".join(kept), bodies
@@ -614,7 +808,7 @@ def _lex(text: str, bodies: list[str]) -> list[_Segment]:
     lex.whitespace = " \t\r"
     lex.whitespace_split = True
     lex.commenters = ""
-    queue = list(bodies)
+    queue = iter(bodies)
     segs: list[_Segment] = []
     words: list[str] = []
     targets: list[str] = []
@@ -639,8 +833,9 @@ def _lex(text: str, bodies: list[str]) -> list[_Segment]:
                 want = "herestring"
                 continue
             elif "<<" in tok:
-                if queue:
-                    heredocs.append(queue.pop(0))
+                body = next(queue, None)
+                if body is not None:
+                    heredocs.append(body)
                 want = "skip"  # delimiter word
                 continue
             elif "<" in tok:
@@ -659,11 +854,18 @@ def _unwrap(seg: _Segment) -> list[_Segment]:
     words = seg.words
     if words and words[0].startswith("#"):
         return [_Segment([], seg.targets)]  # comment line (redirects kept: conservative)
+    pre: list[_Segment] = []  # `env -C dir cmd` runs cmd in dir: tracked like `cd dir`
     while words:
         head = Path(words[0]).name.lower()
         if head in _WRAPPERS:
             words = words[1:]
             while words and (words[0].startswith("-") or "=" in words[0]):
+                flag = words[0]
+                if head == "env" and flag in ("-C", "--chdir") and len(words) > 1:
+                    pre.append(_Segment(["cd", words[1]], []))
+                    words = words[1:]
+                elif head == "env" and flag.startswith("--chdir="):
+                    pre.append(_Segment(["cd", flag.split("=", 1)[1]], []))
                 words = words[1:]
             continue
         if "=" in words[0] and not words[0].startswith("-"):  # VAR=x cmd
@@ -674,16 +876,16 @@ def _unwrap(seg: _Segment) -> list[_Segment]:
                 if flag in words[1:]:
                     i = words.index(flag)
                     inner = " ".join(words[i + 1 :])
-                    return [_Segment([], seg.targets), *_segments(inner)]
+                    return [*pre, _Segment([], seg.targets), *_segments(inner)]
             if seg.heredocs:  # `bash <<EOF` runs the body as a script
-                out = [_Segment([], seg.targets)]
+                out = [*pre, _Segment([], seg.targets)]
                 for body in seg.heredocs:
                     out.extend(_segments(body))
                 return out
         if head == "eval":
-            return [_Segment([], seg.targets), *_segments(" ".join(words[1:]))]
+            return [*pre, _Segment([], seg.targets), *_segments(" ".join(words[1:]))]
         break
-    return [_Segment(words, seg.targets, seg.heredocs)]
+    return [*pre, _Segment(words, seg.targets, seg.heredocs)]
 
 
 def _strip_exe(name: str) -> str:
@@ -797,7 +999,8 @@ def shell_is_git_commit(command: str) -> bool:
 # Write/delete/exec APIs in inline code (Python, Node, Ruby, Perl, ...). Code without one
 # (e.g. `os.listdir('scripts')`, `open('.git/config').read()`) only reads.
 _CODE_WRITE_RE = re.compile(
-    r"\bopen\w*\s*\([^)]*,\s*(?:mode\s*=\s*|flags\s*:\s*)?['\"][rbtU]*[wax+]"
+    # `{0,1000}` (not `*`): unbounded, `open(open(open(...` backtracks quadratically.
+    r"\bopen\w*\s*\([^)]{0,1000},\s*(?:mode\s*=\s*|flags\s*:\s*)?['\"][rbtU]*[wax+]"
     r"|\.open\s*\(\s*(?:mode\s*=\s*)?['\"][rbt]*[wax+]"
     r"|\bO_(?:WRONLY|RDWR|CREAT|TRUNC|APPEND)\b"
     r"|\b(?:write\w*|append\w*|remove\w*|unlink\w*|rmtree|rmdir\w*|rm(?:Sync|_\w+)?"
@@ -832,6 +1035,251 @@ def _into_cwd(sources: list[str]) -> list[str]:
     return ["./" + (Path(s.rstrip("/")).name or s) for s in sources]
 
 
+class _DirWrite(str):
+    """A directory a command writes into under names the command line does not show
+    (archive members, `cp -R src/. dir`, `find dir -delete`), or a link target (after
+    `ln -s scripts s`, writes through `s` land in `scripts`). The directory itself is the
+    candidate, so a protected directory or ancestor (`.git`, `.cursor`, `scripts`) hits.
+
+    `contents`: when the directory is the repo root, the root itself is not checked (it
+    is an ancestor of everything, so every `cp -R tmpl/. .` would be denied). Instead the
+    top-level entries of these source directories are checked (`cp -R /tmp/f/. .` with a
+    `/tmp/f/scripts`). None means the names cannot be known (archive, link, find): see
+    _targets_in for what the callers do then.
+    """
+
+    contents: "tuple[str, ...] | None" = None
+
+
+def _dir_write(path: str, contents: "tuple[str, ...] | None" = None) -> _DirWrite:
+    out = _DirWrite(path)
+    out.contents = contents
+    return out
+
+
+def _short_flags(words: list[str]) -> str:
+    return "".join(w[1:] for w in words[1:] if w.startswith("-") and not w.startswith("--"))
+
+
+def _copies_tree(cmd: str, words: list[str]) -> bool:
+    """cp/scp -R/-r/-a, rsync (any mode), ditto (always copies directory contents)."""
+    if cmd in ("rsync", "ditto"):
+        return True
+    if cmd not in ("cp", "scp"):
+        return False
+    longs = {w.split("=", 1)[0] for w in words[1:] if w.startswith("--")}
+    return bool(set("Rra") & set(_short_flags(words))) or bool(
+        longs & {"--recursive", "--archive"}
+    )
+
+
+def _is_contents_src(path: str) -> bool:
+    """`src/`, `src/.`, `.`: the directory's entries are copied, not the directory."""
+    text = path.replace("\\", "/")
+    return text in (".", "./") or text.endswith(("/", "/."))
+
+
+def _target_dir(words: list[str]) -> str | None:
+    """GNU `-t DIR` / `--target-directory=DIR` (cp, mv, ln, install)."""
+    for i, w in enumerate(words[1:], 1):
+        if w.startswith("--target-directory="):
+            return w.split("=", 1)[1]
+        if w in ("-t", "--target-directory") and i + 1 < len(words):
+            return words[i + 1]
+        if w.startswith("-t") and not w.startswith("--") and len(w) > 2:
+            return w[2:]
+    return None
+
+
+def _link_targets(cmd: str, words: list[str], sources: list[str], dest: str) -> list[str]:
+    """`ln [-s] TARGET... LINK` (and `cp -s`/`cp -l`): the link targets. A relative symlink
+    target resolves from the link's directory, so it is also joined to that (both the
+    dest's parent and the dest itself, when the dest is a directory)."""
+    if cmd == "cp":
+        longs = {w for w in words[1:] if w.startswith("--")}
+        if not (set("sl") & set(_short_flags(words)) or longs & {"--link", "--symbolic-link"}):
+            return []
+    out: list[str] = []
+    base = dest.replace("\\", "/").rstrip("/")
+    for src in sources:
+        out.append(_dir_write(src))
+        if base and not os.path.isabs(_expand_home(src)):
+            parent = os.path.dirname(base)
+            if parent:
+                out.append(_dir_write(os.path.join(parent, src)))
+            out.append(_dir_write(os.path.join(base, src)))
+    return out
+
+
+def _tar_extract_dirs(words: list[str]) -> list[str] | None:
+    """tar/bsdtar/gtar `-x`/`x`/`--extract`/`--get`: the `-C`/`--directory` values (or `.`);
+    None when the command does not extract."""
+    first = words[1] if len(words) > 1 else ""
+    extracting = (
+        (first and not first.startswith("-") and "x" in first)
+        or "x" in _short_flags(words)
+        or any(w in ("--extract", "--get") for w in words[1:])
+    )
+    if not extracting:
+        return None
+    dirs: list[str] = []
+    for i, w in enumerate(words[1:], 1):
+        if w in ("-C", "--directory", "--cd") and i + 1 < len(words):
+            dirs.append(words[i + 1])
+        elif w.startswith(("--directory=", "--cd=")):
+            dirs.append(w.split("=", 1)[1])
+        elif w.startswith("-C") and len(w) > 2:
+            dirs.append(w[2:])
+    return dirs or ["."]
+
+
+def _unzip_extract_dirs(words: list[str]) -> list[str] | None:
+    """unzip: the `-d` value (or `.`); None for list/test/pipe modes (`-l`, `-t`, `-p`, ...)."""
+    flags = set(_short_flags([w for w in words if not w.startswith("-d")]))  # `-d.git`
+    if flags & set("lptvzZc"):
+        return None
+    for i, w in enumerate(words[1:], 1):
+        if w == "-d" and i + 1 < len(words):
+            return [words[i + 1]]
+        if w.startswith("-d") and len(w) > 2:
+            return [w[2:]]
+    return ["."]
+
+
+def _cpio_extract_dirs(words: list[str]) -> list[str] | None:
+    """cpio -i / --extract (into `-D`/`--directory` or `.`), cpio -p DEST (pass-through)."""
+    flags = _short_flags(words)
+    longs = [w for w in words[1:] if w.startswith("--")]
+    dirs: list[str] = []
+    for i, w in enumerate(words[1:], 1):
+        if w in ("-D", "--directory") and i + 1 < len(words):
+            dirs.append(words[i + 1])
+        elif w.startswith("--directory="):
+            dirs.append(w.split("=", 1)[1])
+    if "p" in flags or "--pass-through" in longs:
+        args = _non_flags(words)
+        return dirs + args[-1:] or ["."]
+    if "i" in flags or "--extract" in longs:
+        return dirs or ["."]
+    return None
+
+
+_FIND_EXEC_ACTIONS = {"-exec", "-execdir", "-ok", "-okdir"}
+_FIND_WRITE_ACTIONS = {"-delete", *_FIND_EXEC_ACTIONS}
+_FIND_FILE_ACTIONS = {"-fprint", "-fprint0", "-fprintf", "-fls"}
+# Commands treated as writers when run by find -exec / xargs / parallel, or next to `$(...)`.
+_WRITER_CMDS = {
+    "cp", "mv", "rm", "ln", "install", "rsync", "ditto", "scp", "tar", "bsdtar", "gtar",
+    "unzip", "cpio", "tee", "dd", "truncate", "touch", "mkdir", "rmdir", "chmod", "chown",
+    "chgrp", "unlink", "shred", "eval", *_SHELLS, *_INTERPRETERS,
+}
+_PIECE_SPLIT_RE = re.compile(r"[;&|\n]")
+
+
+def _bare_cmd(token: str) -> str:
+    return _strip_exe(token.strip("'\"\\").replace("\\", "/").rsplit("/", 1)[-1].lower())
+
+
+def _runs_writer_after(text: str, triggers: "set[str] | frozenset[str]") -> bool:
+    """A trigger word (`-exec`, `xargs`, `parallel`) followed, in the same simple command
+    (split on `; & | newline`, quotes ignored), by a writer, a shell, or `sed|perl -i`.
+
+    Plain text, not the lexer: `sh -c 'cp a b'` and `\\;` are judged by their words.
+    """
+    for piece in _PIECE_SPLIT_RE.split(text):
+        tokens = piece.split()
+        start = next((i for i, t in enumerate(tokens) if _bare_cmd(t) in triggers), None)
+        if start is None:
+            continue
+        rest = [_bare_cmd(t) for t in tokens[start + 1 :]]
+        if any(t in _WRITER_CMDS for t in rest):
+            return True
+        if {"sed", "perl"} & set(rest) and any(t.startswith("-i") or t == "-pi" for t in rest):
+            return True
+    return False
+
+
+def _find_writes(words: list[str]) -> list[str]:
+    """`find ROOT... -delete|-exec|-execdir|-ok`: the search roots (`.` when none), and the
+    files of `-fprint`/`-fls`. Read-only `find` yields nothing."""
+    i = 1
+    while i < len(words) and words[i].startswith("-") and words[i] not in _FIND_WRITE_ACTIONS:
+        if words[i] in ("-H", "-L", "-P", "-E", "-X", "-d", "-s", "-x") or words[i].startswith("-O"):
+            i += 1
+        elif words[i] in ("-D", "-f") and i + 1 < len(words):
+            if words[i] == "-f":  # BSD `find -f path`
+                break
+            i += 2
+        else:
+            break
+    roots: list[str] = []
+    if i < len(words) and words[i] == "-f":
+        i += 1
+    while i < len(words) and not words[i].startswith(("-", "(", "!", ")", ",")):
+        roots.append(words[i])
+        i += 1
+    expr = words[i:]
+    out: list[str] = []
+    # `-exec grep ...` only reads; `-delete` and `-exec rm|cp|sh ...` write under the roots.
+    if "-delete" in expr or _runs_writer_after(" ".join(expr), _FIND_EXEC_ACTIONS):
+        out.extend(_dir_write(r) for r in roots or ["."])
+    for j, w in enumerate(expr[:-1]):
+        if w in _FIND_FILE_ACTIONS:
+            out.append(expr[j + 1])
+    return out
+
+
+# PowerShell cmdlets that write/delete/move files, plus aliases that are not POSIX commands
+# (`rm`/`cp`/`mv` are handled as POSIX: their non-flag args are already candidates).
+_PS_WRITE_CMDS = {
+    "set-content", "add-content", "clear-content", "out-file", "tee-object", "new-item",
+    "remove-item", "copy-item", "move-item", "rename-item", "set-item",
+    "sc", "ac", "clc", "ni", "ri", "del", "erase", "rd", "cpi", "copy", "mi", "move",
+    "rni", "ren",
+}
+_PS_PATH_PARAMS = ("path", "literalpath", "destination", "filepath", "newname", "pspath")
+# Parameters whose value is content, not a path. Matched only by a >= 3 letter prefix that
+# is not also a prefix of a path parameter; anything else counts as a path (conservative).
+_PS_VALUE_PARAMS = ("value", "inputobject", "encoding", "itemtype", "type", "stream",
+                    "delimiter", "target", "credential", "filter", "include", "exclude")
+
+
+def _ps_param(key: str, names: tuple[str, ...]) -> bool:
+    return any(n.startswith(key) for n in names)
+
+
+def _ps_path_args(words: list[str]) -> list[str]:
+    """`-Path`/`-LiteralPath`/`-Destination`/`-FilePath`/`-NewName` values, positional args,
+    and `<path>/<name>` for `New-Item -Name`. Switches (`-Force`) take no value."""
+    paths: list[str] = []
+    names: list[str] = []
+    i = 1
+    while i < len(words):
+        word = words[i]
+        i += 1
+        if not word.startswith("-") or len(word) < 2:
+            paths.append(word)
+            continue
+        key, sep, value = word[1:].partition(":")
+        key = key.lower()
+        is_path = _ps_param(key, _PS_PATH_PARAMS)
+        is_name = key in ("n", "na", "nam", "name")
+        is_value = len(key) >= 3 and not is_path and _ps_param(key, _PS_VALUE_PARAMS)
+        if not (is_path or is_name or is_value):
+            continue  # switch
+        if not sep:
+            if i >= len(words):
+                break
+            value = words[i]
+            i += 1
+        if is_path:
+            paths.append(value)
+        elif is_name:
+            names.append(value)
+    joined = [f"{p.rstrip('/')}/{n}" for p in paths or ["."] for n in names]
+    return paths + joined
+
+
 def _git_short_has(rest: list[str], letter: str) -> bool:
     return any(a.startswith("-") and not a.startswith("--") and letter in a[1:] for a in rest)
 
@@ -842,15 +1290,37 @@ def _write_candidates(seg: _Segment) -> list[str]:
     words = seg.words
     cmd = _cmd(words)
     args = _non_flags(words)
+    tdir = _target_dir(words) if cmd in ("cp", "mv", "ln", "install") else None
     if cmd in _WRITE_LAST_ARG and args:
-        if len(args) > 1 and _dest_is_cwd(args[-1]):
-            candidates.extend(_into_cwd(args[:-1]))
+        if tdir is not None:  # `cp -t DIR src...`: DIR is not the last arg
+            dest, sources = tdir, [a for a in args if a != tdir]
         else:
-            candidates.append(args[-1])
-    elif cmd == "mv" and len(args) > 1 and _dest_is_cwd(args[-1]):
+            dest, sources = args[-1], args[:-1]
+        if sources and _dest_is_cwd(dest):
+            candidates.extend(_into_cwd(sources))
+        else:
+            candidates.append(dest)
+        links = _link_targets(cmd, words, sources, dest) if cmd in ("ln", "cp") else []
+        candidates.extend(links)
+        if sources and not links and _copies_tree(cmd, words):
+            # `cd .git && cp -R /tmp/f/. .`: the entries of f land in the cwd, not `./f`.
+            contents = tuple(s for s in sources if cmd == "ditto" or _is_contents_src(s))
+            candidates.append(_dir_write(dest, contents))
+    elif cmd == "mv" and len(args) > 1 and _dest_is_cwd(args[-1]) and tdir is None:
         candidates.extend(args[:-1] + _into_cwd(args[:-1]))
     elif cmd in _WRITE_ALL_ARGS:
         candidates.extend(args)
+        if tdir is not None:
+            candidates.append(tdir)
+    elif cmd in ("tar", "bsdtar", "gtar", "unzip", "cpio"):
+        parse = {"unzip": _unzip_extract_dirs, "cpio": _cpio_extract_dirs}.get(
+            cmd, _tar_extract_dirs
+        )
+        candidates.extend(_dir_write(d) for d in parse(words) or [])
+    elif cmd == "find":
+        candidates.extend(_find_writes(words))
+    elif cmd in _PS_WRITE_CMDS:
+        candidates.extend(_ps_path_args(words))
     elif cmd in ("sed", "perl") and not _is_read_only(words):
         candidates.extend(args)
     elif cmd == "dd":
@@ -870,28 +1340,304 @@ def _write_candidates(seg: _Segment) -> list[str]:
 
 
 _CODE_PATH_RE = re.compile(
-    r"(?:^|[\s'\"=:;&|()<>`])(?:\./)?((?:"
+    r"(?:^|[\s'\"=:;&|()<>`])(?:\./)?((?:\.claude/worktrees/[^/\s'\";&|()<>`]+/)?(?:"
     + "|".join(re.escape(p) for p in CODE_PREFIXES)
     + r")[^\s'\";&|()<>`]*)"
 )
 
 
-def shell_writes_code(command: str, root: Path | None = None) -> str | None:
+# --- Working directory of each simple command (payload `cwd` + `cd`/`pushd`/`git -C`) ---
+
+_CD_CMDS = {"cd", "chdir", "pushd", "set-location", "sl", "push-location"}
+_MAX_DIRS = 16  # beyond this the directory counts as unknown (conservative)
+_UNKNOWN_DIR_CHARS = set("$`*?[{")
+
+
+def _cd_target(words: list[str]) -> str | None:
+    """Directory a `cd`-like command moves to (home when none), or None when unknown."""
+    args: list[str] = []
+    i = 1
+    while i < len(words):
+        word = words[i]
+        i += 1
+        low = word.lower()
+        if low in ("-path", "-literalpath", "-lp") and i < len(words):
+            args.append(words[i])
+            i += 1
+        elif low.startswith(("-path:", "-literalpath:")):
+            args.append(word.split(":", 1)[1])
+        elif low in ("-l", "-p", "-e", "-@", "/d", "--"):
+            continue
+        else:
+            args.append(word)
+    if not args:
+        return os.path.expanduser("~")
+    if len(args) != 1:
+        return None  # `cd a b` (zsh substitution), `pushd +1 x`, ...
+    target = _expand_home(args[0])
+    if target.startswith(("-", "+", "~")) or _UNKNOWN_DIR_CHARS & set(target):
+        return None  # `cd -`, `pushd +1`, `cd ~user`, `cd "$X"`, `cd $(...)`, globs
+    return target
+
+
+def _git_c_dirs(words: list[str]) -> list[str] | None:
+    """`git -C a -C b ...` -> ["a", "b"] (cumulative); None when a value is unknown."""
+    out: list[str] = []
+    i = 1
+    while i < len(words) and words[i].startswith("-"):
+        if words[i] == "-C" and i + 1 < len(words):
+            target = _expand_home(words[i + 1])
+            if target.startswith("~") or _UNKNOWN_DIR_CHARS & set(target):
+                return None
+            out.append(target)
+        if words[i] in _GIT_GLOBAL_WITH_VALUE:
+            i += 1
+        i += 1
+    return out
+
+
+def _join_dir(base: str, target: str) -> str:
+    return os.path.normpath(os.path.join(base, target))
+
+
+def _walk_dirs(
+    segs: list[_Segment], root: Path, cwd: str | None
+) -> "list[tuple[_Segment, list[str], bool]]":
+    """(segment, directories it may run in, unknown) in order.
+
+    Directories are a growing set: the repo root, the payload `cwd`, and every `cd`
+    target seen so far (relative targets joined to each known one). A set, not a single
+    current dir, so subshells `(cd x)`, `popd`, and `bash -c` boundaries cannot hide the
+    real directory. `unknown` turns on after `cd "$X"`, `cd -`, `cd $(...)`, `CDPATH`, or
+    when the set grows past _MAX_DIRS: the shell could then be anywhere.
+    """
+    root_s = os.path.realpath(str(root))
+    dirs = [root_s]
+    if cwd and os.path.isabs(cwd):
+        start = os.path.normpath(cwd)
+        if os.path.realpath(start) != root_s:
+            dirs.append(start)
+    unknown = False
+    out = []
+    for seg in segs:
+        words = seg.words
+        cmd = _cmd(words)
+        if any(w.upper().startswith("CDPATH") for w in words):
+            unknown = True  # `cd name` may then resolve through CDPATH
+        seg_dirs, seg_unknown = list(dirs), unknown
+        if cmd == "git":
+            c_dirs = _git_c_dirs(words)
+            if c_dirs is None:
+                seg_unknown = True
+            else:
+                for c in c_dirs:
+                    seg_dirs = list(dict.fromkeys([*seg_dirs, *(_join_dir(d, c) for d in seg_dirs)]))
+        out.append((seg, seg_dirs, seg_unknown))
+        if cmd in _CD_CMDS:
+            target = _cd_target(words)
+            if target is None:
+                unknown = True
+            elif os.path.isabs(target) or re.match(r"[A-Za-z]:/", target):
+                dirs = list(dict.fromkeys([*dirs, os.path.normpath(target)]))
+            else:
+                dirs = list(dict.fromkeys([*dirs, *(_join_dir(d, target) for d in dirs)]))
+            if len(dirs) > _MAX_DIRS:
+                # Keep the root and the newest targets: the shell is most likely in the
+                # last `cd` (unknown also turns on, for everything that was dropped).
+                dirs, unknown = [dirs[0], *dirs[-(_MAX_DIRS - 1) :]], True
+    return out
+
+
+def _in_dir(path: str, directory: str, root_s: str) -> str:
+    """`path` as the shell resolves it in `directory` (relative paths stay relative at root)."""
+    text = _expand_home(path)
+    if os.path.isabs(text) or re.match(r"[A-Za-z]:/", text):
+        return text  # `$HOME/...`, `~/...`, `/abs`: the same in every directory
+    if directory == root_s or not text:
+        return path
+    return os.path.join(directory, text)
+
+
+def _is_fd_target(path: str) -> bool:
+    return path.isdigit() or path in ("-", "/dev/null")
+
+
+_LIST_MAX = 1000
+
+
+def _abs_in(path: str, root_s: str) -> str:
+    text = _expand_home(path)
+    return os.path.normpath(text if os.path.isabs(text) else os.path.join(root_s, text))
+
+
+def _is_root_dir(path: str, root_s: str) -> bool:
+    return _fold(os.path.realpath(_abs_in(path, root_s))) == _fold(root_s)
+
+
+def _list_names(path: str, root_s: str) -> list[str] | None:
+    """Entry names of directory `path` (None when missing, not a directory, or too big)."""
+    try:
+        with os.scandir(_abs_in(path, root_s)) as entries:
+            names = []
+            for entry in entries:
+                names.append(entry.name)
+                if len(names) > _LIST_MAX:
+                    return None
+            return names
+    except OSError:
+        return None
+
+
+def _targets_in(path: str, dirs: list[str], root_s: str) -> "tuple[list[str], bool]":
+    """(`path` resolved in each directory, unknown_root).
+
+    A _DirWrite that resolves to the repo root is replaced by the root entries its
+    `contents` sources would create (each again a _DirWrite path). `unknown_root` is True
+    when those names cannot be known: a source that is not a listable directory (it may
+    be created earlier in the same command), or no `contents` at all (archive extracted
+    at the root, `find . -delete`, `ln -s . x`). Callers deny that while the gate is
+    enabled; gate off only checks gate state, which never sits at the root itself.
+    """
+    out: list[str] = []
+    unknown_root = False
+    for d in dirs:
+        resolved = _in_dir(path, d, root_s)
+        if not (isinstance(path, _DirWrite) and _is_root_dir(resolved, root_s)):
+            out.append(resolved)
+            continue
+        if path.contents is None:
+            unknown_root = True
+            continue
+        for src in path.contents:
+            # `cd docs && cp -R ai/. .`: the root is only one of the candidate directories,
+            # so read the source wherever it exists (names from every listable copy).
+            listed = [_list_names(_in_dir(src, d2, root_s), root_s) for d2 in dirs]
+            if all(names is None for names in listed):
+                unknown_root = True
+            for names in listed:
+                out.extend(os.path.join(root_s, n) for n in names or [])
+    return out, unknown_root
+
+
+# `$VAR`, `${VAR...}`, `$(...)`, `` `...` `` left after _expand_home (HOME etc. are expanded).
+_SHELL_VAR_RE = re.compile(r"\$\{[^}]*\}|\$\([^)]*\)|\$[A-Za-z_]\w*|\$[0-9@*#?$!-]|`[^`]*`")
+
+
+def _var_suffix(path: str) -> str | None:
+    """Part of `path` after its last unknown shell expansion, as a relative path for
+    _unknown_dir_hits_infra (None when `path` has no expansion).
+
+    `$D/lib/gate_hook.py` -> `lib/gate_hook.py`; `${D}ts/x` -> `*ts/x` (the first name is
+    only partly known); `$D` -> `` (the whole path is unknown).
+    """
+    text = _expand_home(path.replace("\\", "/"))
+    last = None
+    for last in _SHELL_VAR_RE.finditer(text):
+        pass
+    if last is None:
+        return "" if ("`" in text or "$(" in text) else None
+    rest = text[last.end() :]
+    if rest.startswith("/"):
+        return rest.lstrip("/")
+    return "*" + rest if rest else ""
+
+
+def _unknown_dir_writes_code(path: str) -> bool:
+    """After an unknown `cd`: relative `path` starting with a code dir name, `..`, or `*`."""
+    text = path.replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    if not text or os.path.isabs(_expand_home(text)) or _is_fd_target(text):
+        return False
+    parts = text.split("/")
+    names = {p.rstrip("/") for p in CODE_PREFIXES}
+    return ".." in parts or any(fnmatch.fnmatchcase(n, parts[0]) for n in names)
+
+
+def shell_writes_code(
+    command: str, root: Path | None = None, cwd: str | None = None
+) -> str | None:
     """First application-code path a shell command would write/delete, else None.
 
-    Unparseable commands fall back to the first code-looking path in the text
-    (fail closed).
+    Relative paths are resolved in every directory the command may run in (see
+    _walk_dirs). Unparseable commands fall back to the first code-looking path in the
+    text (fail closed).
     """
     try:
         segs = _segments(command)
     except ValueError:
         m = _CODE_PATH_RE.search(command.replace("\\", "/"))
         return m.group(1) if m else None
-    for seg in segs:
+    root = root or find_repo_root()
+    root_s = os.path.realpath(str(root))
+    for seg, dirs, unknown in _walk_dirs(segs, root, cwd):
         for path in _write_candidates(seg):
-            if path and is_code_path(path, root):
+            if not path:
+                continue
+            paths, unknown_root = _targets_in(path, dirs, root_s)
+            if unknown_root or any(is_code_path(p, root) for p in paths):
+                return path
+            if unknown and _unknown_dir_writes_code(path):
                 return path
     return None
+
+
+def _glob_names(pattern: str, rel: str) -> bool:
+    """Shell-like match of folded repo-relative `pattern` against `rel`: part by part
+    (`*` never crosses `/`), and a leading `*`/`?` does not match a dotfile."""
+    pat_parts, rel_parts = pattern.split("/"), rel.split("/")
+    if len(pat_parts) != len(rel_parts):
+        return False
+    for pat, name in zip(pat_parts, rel_parts):
+        if name.startswith(".") and not pat.startswith("."):
+            return False
+        if not fnmatch.fnmatchcase(name, pat):
+            return False
+    return True
+
+
+def _hits_gate_file(path: str, root: Path) -> bool:
+    if is_gate_file(path, root):
+        return True
+    if not (_GLOB_CHARS & set(path)):
+        return False
+    rel = _infra_rel(path, root)
+    return any(_glob_names(rel, _fold(t)) for t in (GATE_REL, MIRROR_REL))
+
+
+def shell_writes_gate_file(
+    command: str, root: Path | None = None, cwd: str | None = None
+) -> bool:
+    """True when a shell write/delete target is gate.json or its mirror in any directory
+    the command may run in (`cd .git && rm phase-*`, payload cwd `.cursor` + `rm g*`).
+
+    Checked gate on or off, like shell_mutates_gate (which only sees the literal names).
+    """
+    try:
+        segs = _segments(command)
+    except ValueError:
+        return False  # shell_mutates_gate already falls back to the text
+    root = root or find_repo_root()
+    root_s = os.path.realpath(str(root))
+    for seg, dirs, _unknown in _walk_dirs(segs, root, cwd):
+        for path in _write_candidates(seg):
+            if not path or _is_fd_target(path):
+                continue
+            # The repo root itself (unknown_root) is ignored here: gate state never sits at
+            # the root, and denying every `tar -xf x.tar` / `find . -delete` with the gate
+            # off would over-block. Directories that hold it (`.git`, `.cursor`) do count.
+            paths, _unknown_root = _targets_in(path, dirs, root_s)
+            dir_write = isinstance(path, _DirWrite)
+            for p in paths:
+                if _hits_gate_file(p, root) or (dir_write and _holds_gate_file(p, root)):
+                    return True
+    return False
+
+
+def _holds_gate_file(path: str, root: Path) -> bool:
+    """`path` is a directory that contains gate.json or its mirror (or an ancestor)."""
+    rel = _infra_rel(path, root)
+    return rel in (".", _fold(".git"), _fold(".cursor"))
 
 
 _GIT_CONFIG_WRITE_FLAGS = {
@@ -957,21 +1703,144 @@ def _git_discards(words: list[str]) -> bool:
 
 _DISABLES_FALLBACK_RE = re.compile(
     r"\.githooks|\.git[/\\](?:hooks|config)|\.cursor[/\\]hooks|cursor_hook\.py"
-    r"|_phase_gate_check\.py|phase_gate\.py|\bscripts[/\\]"
+    r"|_phase_gate_check\.py|phase_gate\.py|claude_hook\.py|\bscripts[/\\]"
+    r"|\.claude[/\\]settings"
     r"|\bgit\b[^\n;&|]*\bconfig\b"
     r"|\bgit\b[^\n;&|]*\b(?:stash|reset|clean|checkout|restore)\b"
-    r"|\b(?:rm|mv|rmdir)\b[^\n;&|]*(?:\.cursor|\.git|scripts|\*)",
+    r"|\b(?:rm|mv|rmdir)\b[^\n;&|]*(?:\.cursor|\.git|\.claude|scripts|\*)",
     re.I,
 )
 
 
-def shell_disables_gate(command: str, root: Path | None = None) -> bool:
+# --- Blanket denials while the gate is enabled (security re-check 2, "block, don't parse") ---
+# These shapes are denied outright instead of being resolved precisely: command
+# substitution next to a write, a recursive copy into the root after another write in the
+# same command, find -exec / xargs / parallel running a writer, archive members with
+# absolute or rewritten names, rsync file lists into the root.
+
+_SUBST_OPENERS = ("$(", "<(", ">(", "`")
+_NESTED_SHELL_RE = re.compile(r"(?:^|[\s;&|(`'\"/])(?:sh|bash|zsh|dash|ksh|fish|eval)\b")
+_ARCHIVE_NAME_LONGS = ("--absolute-names", "--transform", "--xform")
+_RSYNC_LIST_LONGS = ("--files-from", "--include-from", "--relative")
+
+
+def _has_substitution(text: str) -> bool:
+    """`$(`, `<(`, `>(` or a backtick outside single quotes. Inside a nested shell
+    (`bash -c '...'`, `eval '...'`) single quotes do not protect, so all are counted."""
+    if _NESTED_SHELL_RE.search(text):
+        return any(op in text for op in _SUBST_OPENERS)
+    in_single = in_double = False
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if in_single:
+            in_single = ch != "'"
+        elif ch == "\\":
+            i += 1  # escaped char (conservative: `\$(` still counts via the next check)
+        elif ch == "'" and not in_double:
+            in_single = True
+        elif ch == '"':
+            in_double = not in_double
+        elif ch == "`" or text.startswith(("$(", "<(", ">("), i):
+            return True
+        i += 1
+    return False
+
+
+def _seg_writes(seg: _Segment) -> bool:
+    """The simple command writes something: a writer command, `sed|perl -i`, a redirect
+    to a file, or inline code with a write API. Read-only archive listing does not count."""
+    words = seg.words
+    cmd = _cmd(words)
+    if any(t and not _is_fd_target(t) for t in seg.targets):
+        return True
+    if cmd in ("tar", "bsdtar", "gtar"):
+        first = words[1] if len(words) > 1 and not words[1].startswith("-") else ""
+        modes = set(_short_flags(words) + first) & set("xcruA")
+        longs = {"--extract", "--get", "--create", "--append", "--update", "--concatenate"}
+        return bool(modes) or any(w.split("=", 1)[0] in longs for w in words[1:])
+    if cmd == "unzip":
+        return _unzip_extract_dirs(words) is not None
+    if cmd == "cpio":
+        return _cpio_extract_dirs(words) is not None
+    if cmd in _WRITER_CMDS - _SHELLS - _INTERPRETERS:
+        return True
+    if cmd in ("sed", "perl") and not _is_read_only(words):
+        return True
+    return bool(_code_strings(seg))
+
+
+def _archive_renames(words: list[str]) -> bool:
+    """tar/bsdtar/gtar -P/--absolute-names/-s/--transform/--xform, unzip -:/-^,
+    cpio -i/-p without --no-absolute-filenames: member names may leave the target dir."""
+    cmd = _cmd(words)
+    longs = [w.split("=", 1)[0] for w in words[1:] if w.startswith("--")]
+    short = set(_short_flags(words))
+    if cmd in ("tar", "bsdtar", "gtar"):
+        first = words[1] if len(words) > 1 and not words[1].startswith("-") else ""
+        return bool(({"P", "s"} & (short | set(first)))) or any(
+            lg in _ARCHIVE_NAME_LONGS for lg in longs
+        )
+    if cmd == "unzip":
+        return bool({":", "^"} & short)
+    if cmd == "cpio":
+        extracting = bool({"i", "p"} & short) or bool({"--extract", "--pass-through"} & set(longs))
+        return extracting and "--no-absolute-filenames" not in longs
+    return False
+
+
+def _rsync_list_into(words: list[str]) -> bool:
+    """rsync --files-from/--include-from/-R/--relative: the copied names come from a list
+    or the source path, not from what the command line shows."""
+    if _cmd(words) != "rsync":
+        return False
+    longs = {w.split("=", 1)[0] for w in words[1:] if w.startswith("--")}
+    return "R" in _short_flags(words) or bool(longs & set(_RSYNC_LIST_LONGS))
+
+
+def _risky_construct(
+    command: str, segs: list[_Segment], walked: "list[tuple[_Segment, list[str], bool]]",
+    root_s: str, root: Path,
+) -> bool:
+    """Shapes denied outright while the gate is enabled (see the section comment)."""
+    writers = [seg for seg in segs if _seg_writes(seg)]
+    if writers and _has_substitution(command):
+        return True  # `cp x $(echo scripts)/y`, `rm -rf $(echo .git/hooks)`
+    if _runs_writer_after(command, {"xargs", "parallel"}):
+        return True
+    if _runs_writer_after(command, _FIND_EXEC_ACTIONS):
+        return True
+    for seg, dirs, _unknown in walked:
+        words = seg.words
+        if _archive_renames(words):
+            return True
+        if _rsync_list_into(words):
+            dest = (_non_flags(words) or [""])[-1]
+            for d in dirs:
+                resolved = _in_dir(dest, d, root_s)
+                if _is_root_dir(resolved, root_s) or _hits_gate_infra(resolved, root):
+                    return True
+        if len(writers) < 2:
+            continue
+        # Same-command TOCTOU: another write fills the source, then `cp -R src/. .`.
+        for path in _write_candidates(seg):
+            if isinstance(path, _DirWrite) and path.contents is not None and any(
+                _is_root_dir(_in_dir(path, d, root_s), root_s) for d in dirs
+            ):
+                return True
+    return False
+
+
+def shell_disables_gate(
+    command: str, root: Path | None = None, cwd: str | None = None
+) -> bool:
     """True when shell may disable an enabled gate: touch gate tooling or discard state.
 
     Use only while the gate is enabled (see shell_mutates_gate for always-blocked edits).
     Blocks writes/deletes of gate tooling or an ancestor (`.`, `*`, `.cursor`, `scripts`),
     `git stash`, `git reset --hard`, `git clean -x`, `git checkout|restore .`, `git config`
-    writes, and interpreter inline code that writes/deletes those paths.
+    writes, and interpreter inline code that writes/deletes those paths. Relative paths
+    are resolved in every directory the command may run in (payload `cwd`, `cd`, ...).
     """
     c = command.strip()
     if not c:
@@ -980,14 +1849,32 @@ def shell_disables_gate(command: str, root: Path | None = None) -> bool:
         segs = _segments(c)
     except ValueError:
         return bool(_DISABLES_FALLBACK_RE.search(c))
-    for seg in segs:
+    root = root or find_repo_root()
+    root_s = os.path.realpath(str(root))
+    walked = _walk_dirs(segs, root, cwd)
+    if _risky_construct(c, segs, walked, root_s, root):
+        return True
+    for seg, dirs, unknown in walked:
         if _cmd(seg.words) == "git" and (
             _git_discards(seg.words) or _git_config_writes(seg.words)
         ):
             return True
         code = set(_code_strings(seg))
         for path in _write_candidates(seg):
-            if _hits_gate_infra(path, root, allow_dot=path in code):
+            if not path or _is_fd_target(path):
+                continue
+            allow_dot = path in code
+            paths, unknown_root = _targets_in(path, dirs, root_s)
+            if unknown_root or any(_hits_gate_infra(p, root, allow_dot) for p in paths):
+                return True
+            if unknown and not os.path.isabs(_expand_home(path)) and (
+                _unknown_dir_hits_infra(path, root)
+            ):
+                return True
+            # `D=scripts; echo x > $D/lib/gate_hook.py`: the variable may name any
+            # directory, so judge what follows it like a path after an unknown `cd`.
+            suffix = _var_suffix(path)
+            if suffix is not None and _unknown_dir_hits_infra(suffix, root):
                 return True
     return False
 

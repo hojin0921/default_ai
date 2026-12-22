@@ -226,7 +226,7 @@ flowchart LR
 1. **Python 3.8+** — [python.org](https://www.python.org/downloads/) 또는 `brew install python`  
    - 터미널에서 **`python3`** 가 PATH에 있어야 한다. (`python`만 있거나 없으면 `install-hooks` 전에 확인)  
 2. **Git** — Xcode Command Line Tools (`xcode-select --install`) 또는 Homebrew `git`  
-3. **Cursor** (또는 Claude Code / Codex / Antigravity) — Phase Gate **쓰기 차단**은 Cursor만 (`hooks.json`)
+3. **Cursor** (또는 Claude Code / Codex / Antigravity) — Phase Gate **쓰기 차단**은 Cursor(`.cursor/hooks.json`)와 Claude Code(`.claude/settings.json` PreToolUse)
 
 **PATH 확인 (새 터미널에서):**
 
@@ -400,7 +400,7 @@ git init
 | Claude Code | `.claude/skills/` |
 | Codex, Antigravity | `.agents/skills/` |
 
-쓰기 차단 훅(`.cursor/hooks.json`)은 **Cursor만**. Claude Code는 `.claude/settings.json` **SessionStart**(handoff 주입)만. Codex·Antigravity는 `AGENTS.md` + gate CLI + git pre-commit.
+쓰기 차단 훅: Cursor는 `.cursor/hooks.json`, Claude Code는 `.claude/settings.json` **PreToolUse**(게이트 검사, `scripts/claude_hook.py`) + **SessionStart**(handoff 주입). `install-hooks` 후 **새 Claude Code 세션**부터 적용. Codex·Antigravity는 `AGENTS.md` + gate CLI + git pre-commit.
 
 ### 선택 UI가 버튼으로 안 보일 때
 
@@ -707,8 +707,8 @@ K1(질문 라운드)에서는 프론트·백·DB를 묻지 않는다.
 강제 검사의 진실 원천은 Plan Status가 아니라 **게이트 상태 파일**(`.git/phase-gate.json` 미러, 보기용 `.cursor/gate.json`)이다.  
 전진 채널: **채팅에서 명시 선택 → AI가 `./scripts/gate.sh` 실행**, 또는 사람이 같은 명령을 터미널에서 실행.
 
-정확히는 `.git/phase-gate.json`(미러)이 원본이고 `.cursor/gate.json`은 보기용 사본이다(git 추적 안 함). 둘 다 `gate.sh`만 쓴다. 그래서 `git stash`·`checkout`·`reset`이나 `.cursor` 삭제로는 게이트가 꺼지지 않고, 미러가 깨지면 모두 잠긴 상태(fail-closed)가 되며 `gate.sh` 상태 변경 명령 하나로 복구된다. 게이트가 켜져 있으면 게이트 도구(`.githooks/`, `.git/hooks/`, `.git/config`와 `git config` 쓰기, `.cursor/hooks/`, `.cursor/hooks.json`, `scripts/` 아래 전부(새 파일·폴더 포함)) 수정도 막히므로, 도구를 고칠 때는 먼저 `gate.sh off`.  
-남은 위험(best-effort): 상대 `cd` 후 삭제(예: `cd .git; rm phase-*` → `cd .cursor; rm g*`), `$VAR`·백틱으로 만든 경로, 스크립트 파일을 거친 삭제는 탐지하지 못한다. Claude Code에는 이 PreToolUse 훅이 없어 pre-commit 검사만 적용된다.  
+정확히는 `.git/phase-gate.json`(미러)이 원본이고 `.cursor/gate.json`은 보기용 사본이다(git 추적 안 함). 둘 다 `gate.sh`만 쓴다. 그래서 `git stash`·`checkout`·`reset`이나 `.cursor` 삭제로는 게이트가 꺼지지 않고, 미러가 깨지면 모두 잠긴 상태(fail-closed)가 되며 `gate.sh` 상태 변경 명령 하나로 복구된다. 게이트가 켜져 있으면 게이트 도구(`.githooks/`, `.git/hooks/`, `.git/config`와 `git config` 쓰기, `.cursor/hooks/`, `.cursor/hooks.json`, `.claude/settings.json`·`.claude/settings.local.json`, `~/.claude/settings.json`, `scripts/` 아래 전부(새 파일·폴더 포함)) 수정도 막히므로, 도구를 고칠 때는 먼저 `gate.sh off`.  
+남은 위험(best-effort): 이 훅은 best-effort 셸 해석이며 같은 사용자 권한의 의도적 우회를 완전히 막지 못한다. 상대 경로는 이제 저장소 루트·훅 payload `cwd`·`cd`/`pushd`/`Set-Location` 대상 전부에서 판정하므로 `cd .git; rm phase-*` → `cd .cursor; rm g*` 같은 2단계 삭제와 `cd .claude && echo > settings.local.json`은 막힌다(`cd "$X"`·`cd -`처럼 위치를 모르면 게이트 on일 때 보호 파일 이름과 겹치는 경로를 보수적으로 차단). 같은 명령 안의 우회도 판정한다: 폴더 내용 복사(`cd .git && cp -R /tmp/f/. .`, `rsync -a /tmp/f/ .`, `ditto`, `cp -t`)는 대상 폴더 자체를, 링크(`ln -s scripts s`, 하드링크, `cp -s/-l`)는 링크 원본을, 압축 해제(`tar -x`·`bsdtar`·`unzip`·`cpio -i/-p`)는 `-C`/`-d`/`-D` 폴더(없으면 현재 폴더)를, `find … -delete/-exec/-execdir/-ok`는 검색 루트를 쓰기 대상으로 본다. 저장소 루트 자체는 대상에서 빼고, 대신 복사 원본 폴더의 최상위 이름을 검사한다(원본을 읽을 수 없거나 압축 해제·`find .`처럼 이름을 모르면 게이트 on일 때 차단). 홈 외 `$VAR`·`${VAR}`·백틱 경로는 게이트 on일 때 변수 뒤 부분이 보호 경로 이름과 겹치면 차단한다(`D=scripts; echo > $D/lib/gate_hook.py`, 변수만인 `rm -rf $D`도 차단). 게이트 on에서는 다음 구문 자체를 차단한다(정밀 해석 없이 포괄 차단): 작은따옴표 밖 `$(…)`·`<(…)`·`>(…)`·백틱이 쓰기 명령(cp·mv·rm·ln·install·rsync·ditto·tar·unzip·cpio·tee·dd·truncate·touch·mkdir·chmod·`sed -i`·`perl -i`·`>`/`>>` 등)과 한 명령에 있을 때(`bash -c`·`eval` 안이면 작은따옴표도 무시), 저장소 루트로 들어가는 폴더 내용 복사(`cp -R src/. .`, `rsync src/ .`)가 같은 명령의 다른 쓰기와 함께 있을 때(원본 채우기·`ln -sfn` TOCTOU), `find … -exec/-execdir/-ok/-okdir`와 `xargs`·`parallel`이 쓰기 명령·셸·인터프리터·`sed|perl -i`를 실행할 때, `tar`/`bsdtar`/`gtar`의 `-P`·`-s`·`--absolute-names`·`--transform`·`--xform`, `unzip -:`/`-^`, `--no-absolute-filenames` 없는 `cpio -i/-p`, 그리고 대상이 루트나 보호 폴더인 `rsync --files-from`·`--include-from`·`-R`/`--relative`. 이 때문에 게이트 on에서는 `echo x > $(mktemp)`, `find src -exec rm {} +`, `ls | xargs rm`, `mkdir -p b && cd b && cp -R ../t/. .`, `tar -xpsf …`도 막힌다(읽기용 `echo $(date)`, `git log --since=$(date +%F)`, `find … -exec grep`, `xargs grep`, `tar -tf`는 허용). 게이트 off에는 이 규칙들이 적용되지 않는다. 그래도 탐지하지 못하는 것: 알 수 없는 디렉터리나 변수 뒤에서 보호 파일과 이름이 겹치지 않는 새 파일 생성(`echo > $OUT/app.py`는 허용), 변수로 만든 앱 코드 경로(`D=src; echo > $D/a.ts`는 코드 게이트를 못 봄), 별도 명령 사이 TOCTOU(한 Bash 호출에서 백그라운드 작업 `sleep 5 && cp /tmp/p/* /tmp/empty/ &`를 띄우고 다음 호출에서 `cp -R /tmp/empty/. .` — 판정 시점에는 원본이 비어 있음), `tar -cf`·`7z`·`git apply`/`patch`가 쓰는 파일, PATH 앞의 가짜 `python3`, 난독화한 인라인 코드·스크립트 파일을 거친 쓰기. 게이트 off일 때(Low): `cd "$X"`·`cd -`처럼 위치를 모르는 `cd` 뒤의 게이트 파일 삭제(`cd "$X" && rm phase-*`)와 저장소 루트에서의 압축 해제·`find . -delete`, `$(…)`로 만든 경로(`cp x $(echo .git)/phase-*`), `find … -exec rm -rf .git`처럼 `-exec` 인자로만 나오는 경로는 게이트 파일 보호 판정에서 빠진다. Cursor 훅(Low): 워치독 시간 초과와 정상 응답이 겹치면 JSON이 두 번 출력될 수 있다(Cursor가 어떤 쪽을 읽을지 보장 없음). Claude Code PreToolUse 훅(Bash·PowerShell·Monitor·Write·Edit·MultiEdit·NotebookEdit)도 같은 판정을 쓰며, 훅 오류 시 항상 차단한다(게이트 off여도). 훅은 7초 안에 답하지 못하면 스스로 차단한다(Claude: 종료 코드 2, Cursor: deny; POSIX는 SIGALRM 백업). Claude Code 쪽 남은 위험: MCP 쓰기 도구(`mcp__*`)는 검사하지 않음, 사람이 `/hooks`·`/config`나 직접 편집으로 `disableAllHooks`를 켜면 꺼짐(`install-hooks`가 `.claude/settings*.json`에서 발견하면 경고), `install-hooks` 뒤 새 세션 전까지 미적용, PowerShell 문법은 best-effort.
 **마이그레이션 (다른 PC에서 `gate.json` 추적 해제 커밋을 pull할 때):**
 - 그 PC의 `git status`에 `.cursor/gate.json`이 **M**(수정됨)이면 pull이 `would be overwritten by merge`로 실패한다. 순서: `cp .cursor/gate.json ~/gate.keep && git checkout -- .cursor/gate.json && git pull` → `cp ~/gate.keep .cursor/gate.json && ./scripts/install-hooks.sh` (그 상태로 미러가 만들어짐).
 - **M이 아니면** pull이 로컬 `gate.json`을 지운다 → `./scripts/install-hooks.sh` 후 `./scripts/gate.sh status`로 확인하고, 쓰던 중이었다면 `gate.sh`로 다시 설정.
@@ -889,7 +889,7 @@ Explore → 짧은 Plan → Implement → Verify.
 | Skills | `.cursor/skills/` (`project-kickoff`, `delivery-phase`, `phase-gate` + `senior-*`) |
 | Agents | `.cursor/agents/` (복제: `.claude/agents/`, `.agents/agents/`, `.codex/agents/`) |
 | Hooks (Cursor) | `.cursor/hooks.json` |
-| Hooks (Claude Code) | `.claude/settings.json` |
+| Hooks (Claude Code) | `.claude/settings.json` (PreToolUse 게이트 + SessionStart handoff) |
 | Handoff (로컬) | `.cursor/handoff.md` (gitignore) |
 | Plans | `.cursor/plans/_template.md` |
 | Gate | `.cursor/gate.json`, `scripts/gate.sh` |

@@ -34,6 +34,7 @@ from lib.phase_gate import (  # noqa: E402
     shell_mutates_gate,
     shell_uses_gate_cli,
     shell_writes_code,
+    shell_writes_gate_file,
 )
 from lib.python_exec import resolve_python_argv  # noqa: E402
 
@@ -53,6 +54,37 @@ def hook(name: str, payload: dict) -> dict:
     if p.returncode != 0:
         raise SystemExit(f"hook failed: {p.stderr}\n{p.stdout}")
     return json.loads(p.stdout)
+
+
+def claude_hook(
+    payload: "dict | str",
+    home: Path | None = None,
+    script: Path | None = None,
+    cwd: Path = ROOT,
+) -> "tuple[int, dict | None, str]":
+    """Run scripts/claude_hook.py -> (rc, parsed stdout or None when empty, stdout)."""
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    if home is not None:
+        env["HOME"] = env["USERPROFILE"] = str(home)
+    p = subprocess.run(
+        [*resolve_python_argv(), "-I", str(script or ROOT / "scripts" / "claude_hook.py")],
+        input=payload if isinstance(payload, str) else json.dumps(payload),
+        text=True,
+        capture_output=True,
+        cwd=str(cwd),
+        env=env,
+    )
+    return p.returncode, (json.loads(p.stdout) if p.stdout.strip() else None), p.stdout
+
+
+def _claude_denies(res: "tuple[int, dict | None, str]") -> bool:
+    rc, out, _ = res
+    return rc == 0 and bool(out) and out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def _claude_allows(res: "tuple[int, dict | None, str]") -> bool:
+    rc, out, raw = res
+    return rc == 0 and out is None and "allow" not in raw
 
 
 def gate_cmd(*args: str) -> subprocess.CompletedProcess[str]:
@@ -92,8 +124,12 @@ def main() -> None:
     prior = snapshot_gate(root)
     handoff = root / ".cursor" / "handoff.md"
     prior_handoff = handoff.read_text(encoding="utf-8") if handoff.is_file() else None
+    settings = root / ".claude" / "settings.json"
+    prior_settings = settings.read_bytes() if settings.is_file() else None
     try:
         _run(root)
+        assert (settings.read_bytes() if settings.is_file() else None) == prior_settings
+        print("PASS real .claude/settings.json untouched by tests")
     finally:
         restore_gate(prior)
         # next-phase in _run writes handoff.md; restore so tests don't leave a stale handoff.
@@ -808,6 +844,11 @@ def _run_mirror_tests(root: Path) -> None:
     _run_hijack_test()
     _run_missing_module_hijack_test()
     _run_precommit_site_hijack_test()
+    _run_claude_hook_tests(root)
+    _run_claude_cwd_tests(root)
+    _run_dir_write_tests(root)
+    _run_blanket_tests(root)
+    _run_hook_timing_tests(root)
 
 
 def _copy_tooling(repo: Path) -> None:
@@ -867,6 +908,13 @@ def _run_missing_module_hijack_test() -> None:
             )
             assert p.returncode == 0, (label, hook_name, p.stderr)
             assert json.loads(p.stdout)["permission"] == "deny", (label, hook_name, p.stdout)
+        p = subprocess.run(
+            [*py, *flags, "scripts/claude_hook.py"],
+            cwd=str(repo), env=env, input=rm_payload, capture_output=True, text=True,
+        )
+        assert _claude_denies((p.returncode, json.loads(p.stdout or "null"), p.stdout)), (
+            label, p.returncode, p.stderr
+        )
         p = subprocess.run(
             [*py, *flags, str(repo / "scripts" / "_phase_gate_check.py")],
             cwd=str(repo), env=env, capture_output=True, text=True,
@@ -935,6 +983,8 @@ def _run_hijack_test() -> None:
         ):
             p = run(*argv, stdin=payload)
             assert p.returncode == 0 and json.loads(p.stdout)["permission"] == "deny", (flags, argv, p.stderr)
+        p = run("scripts/claude_hook.py", stdin=json.dumps({"tool_name": "Bash", "tool_input": {"command": "git stash"}}))
+        assert _claude_denies((p.returncode, json.loads(p.stdout or "null"), p.stdout)), (flags, p.stderr)
         p = run("scripts/cursor_hook.py", "protect_gate", stdin=json.dumps({"tool_input": {"path": ".cursor/gate.json"}}))
         assert p.returncode == 0 and json.loads(p.stdout)["permission"] == "deny", (flags, p.stderr)
         p = run(str(repo / "scripts" / "_gate_cli.py"), "status")
@@ -945,6 +995,596 @@ def _run_hijack_test() -> None:
         assert p.returncode == 0, (flags, p.stderr)
     shutil.rmtree(repo, ignore_errors=True)
     print("PASS planted scripts/json.py etc. do not shadow stdlib in hook/pre-commit entries")
+
+
+
+def _run_claude_hook_tests(root: Path) -> None:
+    """Claude Code PreToolUse adapter: deny/allow, parity with Cursor, fail-closed, install."""
+    home = Path(tempfile.mkdtemp()).resolve()  # fake HOME: never the real ~/.claude
+    (home / ".claude").mkdir()
+    user_settings = home / ".claude" / "settings.json"
+
+    def bash(cmd: str, tool: str = "Bash") -> dict:
+        return {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"command": cmd}}
+
+    def write(path: str, tool: str = "Write", key: str = "file_path") -> dict:
+        return {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {key: path}}
+
+    always = [
+        write(".git/phase-gate.json", "MultiEdit"),
+        write(".cursor/gate.json"),
+        bash("echo 1 > .git/phase-gate.json"),
+    ]
+    denied = always + [
+        write("src/a.py"),
+        write(str(root / "src" / "a.py"), "Edit"),
+        write("src/n.ipynb", "NotebookEdit", "notebook_path"),
+        write("scripts/lib/phase_gate.py", "Edit"),
+        write(".claude/settings.json", "Edit"),
+        write(".claude/settings.local.json"),
+        bash("rm -rf .claude"),
+        bash("mv .claude x"),
+        bash("git stash"),
+        bash("git commit -m x"),
+        bash("git stash", "PowerShell"),
+        bash("git stash", "Monitor"),
+        bash("echo x > .claude/worktrees/w1/src/a.py"),
+        write(str(root / ".claude" / "worktrees" / "w1" / "src" / "a.py")),
+        write(".claude/worktrees/w1/scripts/lib/phase_gate.py", "Edit"),
+        write(str(user_settings)),
+        write("~/.claude/settings.json", "Edit"),
+        bash("echo '{}' > ~/.claude/settings.json"),
+        bash("rm -rf ~/.claude"),
+    ]
+    allowed_enabled = [
+        write("docs/x.md"),
+        write(".claude/skills/x/SKILL.md", "Edit"),
+        write(".claude/worktrees/w1/docs/x.md"),
+        bash("git status"),
+        bash("./scripts/gate.sh status"),
+        bash("cat ~/.claude/settings.json"),
+        {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": "src/a.py"}},
+    ]
+    allowed_off = [write("src/a.py"), write("scripts/x.py", "Edit"), bash("git stash"),
+                   write(".claude/settings.local.json"), write(str(user_settings))]
+
+    save_gate(_enabled_gate(step="explore", allow_commit=False), root)
+    for payload in denied:
+        res = claude_hook(payload, home=home)
+        assert _claude_denies(res), (payload, res)
+    print("PASS claude hook: deny (code/notebook/infra/.claude settings/~/.claude/worktree/shell)")
+    for payload in allowed_enabled:
+        res = claude_hook(payload, home=home)
+        assert _claude_allows(res), (payload, res)
+    print("PASS claude hook: allow prints nothing (docs, skills, git status, gate CLI, Read)")
+
+    save_gate(dict(DEFAULT_GATE), root)
+    for payload in allowed_off:
+        res = claude_hook(payload, home=home)
+        assert _claude_allows(res), (payload, res)
+    for payload in always:
+        res = claude_hook(payload, home=home)
+        assert _claude_denies(res), (payload, res)
+    print("PASS claude hook: gate off allows code/tooling; gate state always denied")
+
+    # Parity: Cursor gate_check and the Claude adapter decide the same.
+    table = [
+        {"tool_name": "Write", "tool_input": {"path": "src/a.py"}},
+        {"tool_name": "Write", "tool_input": {"path": "docs/x.md"}},
+        {"tool_name": "Write", "tool_input": {"path": ".cursor/gate.json"}},
+        {"tool_name": "Write", "tool_input": {"path": "scripts/x.py"}},
+        {"tool_name": "Write", "tool_input": {"path": ".claude/settings.local.json"}},
+        {"tool_name": "Write", "tool_input": {"path": ".claude/worktrees/w1/src/a.py"}},
+        {"tool_name": "Shell", "tool_input": {"command": "git stash"}},
+        {"tool_name": "Shell", "tool_input": {"command": "git status"}},
+        {"tool_name": "Shell", "tool_input": {"command": "git commit -m x"}},
+        {"tool_name": "Shell", "tool_input": {"command": "echo x > src/a.py"}},
+        {"tool_name": "Shell", "tool_input": {"command": "rm -rf .claude"}},
+    ]
+    gates = (
+        dict(DEFAULT_GATE),
+        _enabled_gate(step="explore", allow_commit=False),
+        _enabled_gate(step="implement", plan_body_approved=True, allow_commit=False),
+    )
+    for g in gates:
+        save_gate(g, root)
+        for payload in table:
+            cursor_deny = hook("gate_check", payload)["permission"] == "deny"
+            res = claude_hook(payload, home=home)
+            assert cursor_deny == _claude_denies(res), (g.get("step"), payload, res)
+            assert cursor_deny or _claude_allows(res), (payload, res)
+    print("PASS claude hook: same decisions as Cursor gate_check (off/explore/implement)")
+
+    # Fail-closed: bad input, missing lib, corrupt mirror, missing python or script.
+    for raw in ("", "   ", "{not json", "[1, 2]"):
+        rc, out, _ = claude_hook(raw, home=home)
+        assert rc == 2 and out is None, (raw, rc, out)
+    repo = _tmp_repo()
+    _copy_tooling(repo)
+    (repo / "scripts" / "lib" / "phase_gate.py").unlink()
+    rc, out, _ = claude_hook(write("docs/x.md"), home=home, script=repo / "scripts" / "claude_hook.py", cwd=repo)
+    assert rc == 2 and out is None, rc
+    shutil.rmtree(repo, ignore_errors=True)
+    repo = _tmp_repo()
+    _copy_tooling(repo)
+    save_gate(_enabled_gate(step="implement", plan_body_approved=True), repo)
+    mirror_path(repo).write_text("{not json", encoding="utf-8")
+    res = claude_hook(write("src/a.py"), home=home, script=repo / "scripts" / "claude_hook.py", cwd=repo)
+    assert _claude_denies(res), res
+    shutil.rmtree(repo, ignore_errors=True)
+    print("PASS claude hook fail-closed: empty/bad stdin, missing lib -> rc 2; corrupt mirror -> deny")
+
+    import install_hooks  # noqa: PLC0415 - scripts/ is on sys.path in this test only
+
+    entry = install_hooks.claude_hook_entries("python3")["PreToolUse"][0]
+    assert entry["matcher"] == "Bash|PowerShell|Monitor|Write|Edit|MultiEdit|NotebookEdit"
+    command = entry["hooks"][0]["command"]
+    assert command.endswith("|| exit 2") and " -I " in command
+    sh = shutil.which("sh")
+    if sh:
+        base_env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        base_env["HOME"] = str(home)
+
+        def run_cmd(cmd: str, project: Path, payload: dict) -> subprocess.CompletedProcess:
+            return subprocess.run(
+                [sh, "-c", cmd], input=json.dumps(payload), text=True, capture_output=True,
+                cwd=str(project), env={**base_env, "CLAUDE_PROJECT_DIR": str(project)},
+            )
+
+        py_cmd = install_hooks.claude_hook_entries(install_hooks.python_command_string())
+        real_cmd = py_cmd["PreToolUse"][0]["hooks"][0]["command"]
+        save_gate(dict(DEFAULT_GATE), root)
+        p = run_cmd(real_cmd, root, write("src/a.py"))
+        assert p.returncode == 0 and p.stdout == "", (p.returncode, p.stdout, p.stderr)
+        save_gate(_enabled_gate(step="explore"), root)
+        p = run_cmd(real_cmd, root, write("src/a.py"))
+        assert p.returncode == 0 and "deny" in p.stdout, (p.returncode, p.stdout, p.stderr)
+        p = run_cmd(command.replace("python3", "/nonexistent/python", 1), root, write("docs/x.md"))
+        assert p.returncode == 2, (p.returncode, p.stderr)
+        p = run_cmd(real_cmd, home, write("docs/x.md"))  # project dir without the script
+        assert p.returncode == 2, (p.returncode, p.stderr)
+        print("PASS settings command: gate off silent, deny JSON, missing python/script -> rc 2")
+    else:
+        print("SKIP settings command via sh (no sh on PATH)")
+
+    # install-hooks merges .claude/settings.json (tmp repo only).
+    repo = _tmp_repo()
+    _copy_tooling(repo)
+    (repo / ".claude").mkdir()
+    target = repo / ".claude" / "settings.json"
+    user_pre = {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo user-hook"}]}
+    old_ours = {"matcher": "startup", "hooks": [{"type": "command",
+                "command": "python3 scripts/handoff_session_context.py --format claude-json"}]}
+    target.write_text(json.dumps({
+        "permissions": {"allow": ["Bash(ls)"]},
+        "env": {"X": "1"},
+        "hooks": {
+            "PreToolUse": [user_pre],
+            "PostToolUse": [user_pre],
+            "SessionStart": [old_ours],
+        },
+    }), encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k != "PYTHONPATH"}
+    env["HOME"] = str(home)
+
+    def install() -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [*resolve_python_argv(), "-I", str(repo / "scripts" / "install_hooks.py")],
+            cwd=str(repo), env=env, capture_output=True, text=True,
+        )
+
+    p = install()
+    assert p.returncode == 0, p.stderr
+    data = json.loads(target.read_text(encoding="utf-8"))
+    assert data["permissions"] == {"allow": ["Bash(ls)"]} and data["env"] == {"X": "1"}
+    assert data["hooks"]["PostToolUse"] == [user_pre]
+    pre = data["hooks"]["PreToolUse"]
+    assert pre[0] == user_pre and len(pre) == 2 and "claude_hook.py" in pre[1]["hooks"][0]["command"]
+    ss = data["hooks"]["SessionStart"]
+    assert len(ss) == 1 and " -I " in ss[0]["hooks"][0]["command"], ss
+    first = target.read_bytes()
+    assert install().returncode == 0 and target.read_bytes() == first
+    print("PASS install-hooks merges .claude/settings.json (keeps user keys/hooks; idempotent)")
+    target.write_text("{bad", encoding="utf-8")
+    p = install()
+    assert p.returncode == 1 and "Warning" in p.stdout, (p.returncode, p.stdout, p.stderr)
+    assert "FAILED" in p.stdout and "Claude Code PreToolUse" not in p.stdout, p.stdout
+    assert target.read_text(encoding="utf-8") == "{bad"
+    print("PASS install-hooks leaves corrupt .claude/settings.json untouched (FAILED, rc 1)")
+
+    # Same-entry user hooks and look-alike user scripts survive; disableAllHooks warns.
+    mine = {"type": "command", "command": "python3 ~/bin/my_claude_hook.py"}
+    other = {"type": "command", "command": "python3 /opt/x/scripts/claude_hook.py"}
+    shared = {"matcher": "Bash", "hooks": [
+        {"type": "command", "command": 'python3 -I "$CLAUDE_PROJECT_DIR/scripts/claude_hook.py" || exit 2'},
+        mine,
+    ]}
+    target.write_text(json.dumps({
+        "hooks": {"PreToolUse": [shared, {"matcher": "Write", "hooks": [other]}]},
+    }), encoding="utf-8")
+    (repo / ".claude" / "settings.local.json").write_text('{"disableAllHooks": true}', encoding="utf-8")
+    p = install()
+    assert p.returncode == 0, p.stderr
+    pre = json.loads(target.read_text(encoding="utf-8"))["hooks"]["PreToolUse"]
+    assert pre[0] == {"matcher": "Bash", "hooks": [mine]}, pre
+    assert pre[1] == {"matcher": "Write", "hooks": [other]}, pre
+    assert len(pre) == 3 and "CLAUDE_PROJECT_DIR" in pre[2]["hooks"][0]["command"], pre
+    assert "disableAllHooks" in p.stderr and "settings.local.json" in p.stderr, p.stderr
+    print("PASS install-hooks removes only our hook objects; disableAllHooks warning on stderr")
+    shutil.rmtree(repo, ignore_errors=True)
+    shutil.rmtree(home, ignore_errors=True)
+
+
+def _run_claude_cwd_tests(root: Path) -> None:
+    """Relative paths are judged in the payload cwd and after `cd` (security findings 1-7)."""
+    home = Path(tempfile.mkdtemp()).resolve()  # fake HOME: never the real ~/.claude
+    (home / ".claude").mkdir()
+
+    def bash(cmd: str, cwd: "Path | None" = None, tool: str = "Bash") -> dict:
+        out = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"command": cmd}}
+        if cwd is not None:
+            out["cwd"] = str(cwd)
+        return out
+
+    def write(path: str, cwd: Path) -> dict:
+        return {"hook_event_name": "PreToolUse", "tool_name": "Write",
+                "tool_input": {"file_path": path}, "cwd": str(cwd)}
+
+    gate_files_2step = [
+        bash("rm phase-*", root / ".git"),
+        bash("rm g*", root / ".cursor"),
+        bash("cd .git && rm phase-*"),
+        bash("rm .git/phase-*"),
+    ]
+    denied = gate_files_2step + [
+        bash("cd .claude && echo '{}' > settings.local.json"),
+        bash("cd scripts && echo x > claude_hook.py"),
+        bash("pushd .cursor/hooks; rm gate_check.py; popd"),
+        bash("echo > settings.local.json", root / ".claude"),
+        bash("echo x > a.ts", root / "src"),
+        bash('cd "$X"; rm settings.json'),
+        bash("cd -; rm settings.local.json"),
+        bash("echo x > $HOME/.claude/settings.json"),
+        bash("echo x > ${HOME}/.claude/settings.json"),
+        bash("cd ~/.claude && cp e settings.json"),
+        bash("Set-Content -Path .claude/settings.local.json -Value '{}'", tool="PowerShell"),
+        bash("Set-Location .claude; Remove-Item settings.json", tool="PowerShell"),
+        write("a.ts", root / "src"),
+        write("settings.local.json", root / ".claude"),
+    ]
+    allowed = [
+        bash("cd docs && echo x > a.md"),
+        bash("cd /tmp && rm -rf build"),
+        bash("echo x > a.md", root / "docs"),
+        bash("rm *.log", root / "docs"),
+        bash("Get-Content .claude/settings.local.json", tool="PowerShell"),
+        bash("git check-ignore -v .cursor/gate.json"),
+        bash("git check-ignore -v .git/phase-gate.json"),
+        bash("cat settings.json", root / ".claude"),
+        write("x.md", root / "docs"),
+    ]
+    save_gate(_enabled_gate(step="explore", allow_commit=False), root)
+    for payload in denied:
+        assert _claude_denies(claude_hook(payload, home=home)), payload
+    for payload in allowed:
+        res = claude_hook(payload, home=home)
+        assert _claude_allows(res), (payload, res)
+    print("PASS claude hook: cd/pushd/Set-Location/payload cwd/$HOME paths judged (deny+allow)")
+
+    save_gate(dict(DEFAULT_GATE), root)
+    for payload in gate_files_2step:
+        assert _claude_denies(claude_hook(payload, home=home)), payload
+    for payload in (bash("cd docs && rm *"), bash("rm *", root / "docs"), write("a.ts", root / "src")):
+        assert _claude_allows(claude_hook(payload, home=home)), payload
+    print("PASS gate off: gate.json/mirror via cwd or glob still denied; other writes allowed")
+    shutil.rmtree(home, ignore_errors=True)
+
+
+def _run_dir_write_tests(root: Path) -> None:
+    """Security re-check 2: directory-content copies into the cwd, links and archives in
+    the same command, find -delete/-exec, `$VAR` paths, and the cd-overflow directory set."""
+    src = Path(tempfile.mkdtemp()).resolve()
+    (src / "evil" / "scripts").mkdir(parents=True)
+    (src / "plain" / "app").mkdir(parents=True)
+    evil, plain = src / "evil", src / "plain"
+    over = "cd a; cd b; cd c; cd d; cd e; "  # 2^5 = 32 directories > _MAX_DIRS
+    enabled_denied = (
+        # High 1: `src/.` / `src/` / rsync / ditto put the entries in the cwd, not `./src`
+        "cd .git && cp -R /tmp/f/. .",
+        "cd .git && rsync -a /tmp/f/ .",
+        "cd .git && cp -R /tmp/f/. ./",
+        "cd scripts && cp -R /tmp/f/. .",
+        "cd .cursor && cp -a /tmp/f/ .",
+        "cd .git && ditto /tmp/f .",
+        "cp -t .git -R /tmp/f/.",
+        "cp --target-directory=.git -R /tmp/f/.",
+        f"cp -R {evil}/. .",
+        f"rsync -a {evil}/ .",
+        "cp -R /nonexistent-src/. .",  # entries unknown at the repo root
+        over + f"cd {root}/.git; cp -R /tmp/f/. .",
+        # High 2a: link targets (later writes through the link land in tooling)
+        "ln -s scripts s && echo x >> s/lib/gate_hook.py",
+        "ln -s .git g && cp -R /tmp/f/. g",
+        "ln -s .claude c; echo > c/settings.local.json",
+        "ln -s ../scripts sub/s",
+        "ln scripts/gate.sh h",
+        "cp -s scripts/gate.sh x",
+        "ln -s . x",
+        # High 2b: archive extraction directory (`-C`/`-d`/`-D`, else the cwd)
+        "tar -xf x.tar -C scripts",
+        "cd .git && tar -xf x.tar",
+        "unzip -o x.zip -d .git",
+        "unzip -o x.zip -d.git",
+        "tar xf x.tar --directory=.cursor",
+        "bsdtar -xf x.tar -C .githooks",
+        "cpio -idv -D scripts < a.cpio",
+        "tar -xf x.tar",
+        "unzip x.zip",
+        # Medium: find actions write under the search roots
+        "find scripts -name '*.py' -delete",
+        "find scripts -exec cp /tmp/evil {} \\;",
+        "find . -name x -delete",
+        "find -L .git -execdir rm {} +",
+        "find docs -fprint scripts/x",
+        # Medium: unknown `$VAR` / `${VAR}` / backticks before a protected suffix
+        "D=scripts; echo x > $D/lib/gate_hook.py",
+        "echo x > ${D}/lib/gate_hook.py",
+        "echo x > `pwd`/hooks/pre-commit",
+        "echo x > ${D}ts/gate.sh",
+        "rm -rf $D",
+        # Low: the newest `cd` survives the directory-set overflow
+        over + f"cd {root}/scripts; echo x > newhook.py",
+    )
+    for cmd in enabled_denied:
+        assert shell_disables_gate(cmd, root), cmd
+    enabled_allowed = (
+        "cd build && cp -R ../docs/. .",
+        "cd docs && cp -R ai/. .",
+        f"cp -R {plain}/. .",
+        "cp -R docs/. .",
+        "tar -xf x.tar -C build",
+        "unzip x.zip -d build",
+        "tar -tf x.tar",
+        "tar -cf out.tar docs",
+        "unzip -l x.zip",
+        "ln -s ../x .",
+        "ln -s src/a b",
+        "find scripts -name x",
+        "find . -name '*.py'",
+        "find build -delete",
+        "echo x > $OUT/app.py",
+        "rm -rf $TMPDIR/build",
+        "echo x > $HOME/notes.md",
+        "cp -R a b",
+        "rsync -a src/ build/",
+    )
+    for cmd in enabled_allowed:
+        assert not shell_disables_gate(cmd, root), cmd
+    print("PASS shell (enabled): cp -R dir/. ., ln targets, tar/unzip/cpio dirs, find, $VAR denied")
+
+    off_denied = (
+        "cd .git && cp -R /tmp/f/. .",
+        "rsync -a /tmp/f/ .cursor/",
+        "unzip -o x.zip -d .git",
+        "cd .git && tar -xf x.tar",
+        "ln -s .git g",
+        "find .git -name x -delete",
+        over + f"cd {root}/.git; rm phase-*",
+    )
+    for cmd in off_denied:
+        assert shell_writes_gate_file(cmd, root), cmd
+    for cmd in ("cp -R a b", "tar -xf x.tar -C build", "ln -s src/a b", "find . -name '*.py'",
+                "tar -xf x.tar", "find . -name '*.pyc' -delete", "cp -R /tmp/f/. .", "unzip x.zip"):
+        assert not shell_writes_gate_file(cmd, root), cmd
+    assert shell_writes_code("cd src && tar -xf x.tar", root)
+    assert shell_writes_code("ln -s src s", root) == "src"
+    assert shell_writes_code("tar -xf x.tar -C build", root) is None
+    print("PASS shell (gate off): gate state via dir copy/archive/link/find denied; others allowed")
+
+    home = Path(tempfile.mkdtemp()).resolve()
+    (home / ".claude").mkdir()
+
+    def bash(cmd: str) -> dict:
+        return {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": cmd}}
+
+    save_gate(_enabled_gate(step="implement", plan_body_approved=True), root)
+    for cmd in ("cd .git && cp -R /tmp/f/. .", "ln -s scripts s && echo x >> s/lib/gate_hook.py",
+                "tar -xf x.tar -C scripts", "find scripts -delete", "D=scripts; echo x > $D/lib/x.py"):
+        assert _claude_denies(claude_hook(bash(cmd), home=home)), cmd
+    for cmd in ("tar -xf x.tar -C build", "find . -name '*.py'", "cp -R a b"):
+        assert _claude_allows(claude_hook(bash(cmd), home=home)), cmd
+    save_gate(dict(DEFAULT_GATE), root)
+    assert _claude_denies(claude_hook(bash("cd .git && cp -R /tmp/f/. ."), home=home))
+    for cmd in ("cp -R a b", "tar -xf x.tar -C build", "ln -s src/a b", "find . -name '*.py'"):
+        assert _claude_allows(claude_hook(bash(cmd), home=home)), cmd
+    print("PASS claude hook: dir-copy/link/archive/find/$VAR bypasses denied; normal use allowed")
+    shutil.rmtree(home, ignore_errors=True)
+    shutil.rmtree(src, ignore_errors=True)
+
+
+def _run_blanket_tests(root: Path) -> None:
+    """Security re-check 2, final: shapes denied outright while the gate is enabled
+    (`$(...)` next to a write, same-command TOCTOU into the root, find -exec / xargs /
+    parallel writers, archive absolute/renamed members, rsync file lists into the root).
+    None of these apply with the gate off."""
+    tmp = Path(tempfile.mkdtemp()).resolve()
+    (tmp / "empty").mkdir()
+    (tmp / "payload").mkdir()
+    empty, payload = tmp / "empty", tmp / "payload"
+    enabled_denied = (
+        # High: unquoted command / process substitution next to a write
+        "cp -R /tmp/p/. $(echo .git)",
+        "rm -rf $(echo .git/hooks)",
+        "echo x > $(echo scripts)/lib/gate_hook.py",
+        "cp /tmp/e $(printf scripts)/x.py",
+        "cp /tmp/e `echo scripts`/x.py",
+        "cp /tmp/e \"$(echo scripts)\"/x.py",
+        "bash -c 'cp /tmp/e $(echo scripts)/x.py'",
+        "cat <(echo x) > out.txt",
+        # High: same-command TOCTOU (the source exists and is empty when checked)
+        f"cp -R {payload}/. {empty}/ && cp -R {empty}/. .",
+        f"rsync -a {payload}/ {empty}/; rsync -a {empty}/ .",
+        f"ln -sfn {payload} {empty}/l && cp -R {empty}/. .",
+        f"touch {empty}/x; cp -R {empty}/. .",
+        # High: find -exec / -execdir / -ok running a writer or a shell
+        "find /tmp/x -name e.py -exec cp {} scripts/lib/gate_hook.py \\;",
+        "find /tmp/x -maxdepth 0 -exec rm -rf .git/hooks \\;",
+        "find /tmp/x -exec sh -c 'cp a scripts/x' \\;",
+        "find /tmp/x -execdir bash x \\;",
+        "find /tmp/x -ok sed -i s/a/b/ {} \\;",
+        # High: archive members with absolute or rewritten names
+        "tar -xPf a.tar -C /tmp",
+        "tar xPf a.tar -C /tmp",
+        "tar --absolute-names -xf a.tar -C /tmp",
+        "bsdtar -xf a.tar -s ,x,y, -C /tmp",
+        "gtar -xf a.tar --transform=s,x,y, -C /tmp",
+        "tar -xf a.tar --xform s,x,y, -C /tmp",
+        "unzip -: a.zip -d /tmp",
+        "unzip -^ a.zip -d /tmp",
+        "cpio -i -D /tmp < a.cpio",
+        "cpio -p /tmp < list",
+        # Medium: xargs / parallel running a writer
+        "echo .git | xargs -I D cp -R P/. D",
+        "parallel cp /tmp/e ::: scripts/lib/gate_hook.py",
+        "ls | xargs sh -c 'cp $0 scripts/'",
+        # Medium: rsync file lists / relative paths into the root or tooling
+        "rsync -a --files-from=L S .",
+        "rsync -a --files-from L S ./",
+        "rsync -aR S/./x .",
+        "rsync -a --relative S/./x scripts/",
+        "rsync -a --include-from=L S .",
+    )
+    for cmd in enabled_denied:
+        assert shell_disables_gate(cmd, root), cmd
+    enabled_allowed = (
+        "echo $(date)",
+        "git log --since=$(date +%F)",
+        "ls $(pwd)",
+        "diff <(ls a) <(ls b)",
+        "sed -i 's/$(x)/y/' notes.md",
+        "find . -name '*.py' -exec grep -l x {} +",
+        "find scripts -name '*.py' -exec grep -l x {} +",
+        "tar -tf a.tar",
+        "tar -xf a.tar -C build",
+        "cp -R docs/. build/",
+        "cd build && cp -R ../docs/. .",
+        f"cp -R {payload}/. {empty}/ && cp -R {empty}/. build/",
+        "cpio -i --no-absolute-filenames -D build < a.cpio",
+        "cpio -o < list > out.cpio",
+        "rsync -a S/ build/",
+        "rsync -a --files-from=L S build/",
+        "echo a | xargs grep x",
+        "git ls-files | xargs wc -l",
+        "git add a.py && git commit -m \"$(cat <<'EOF'\nFix: done > now\nEOF\n)\"",
+    )
+    for cmd in enabled_allowed:
+        assert not shell_disables_gate(cmd, root), cmd
+    print("PASS shell (enabled): $(...)+write, same-command TOCTOU, find -exec/xargs writers, "
+          "archive -P/-s/--transform, rsync lists denied; read-only uses allowed")
+
+    # Gate off: none of the blanket rules apply (only gate state is ever checked).
+    # (Targets avoid `/tmp`: the test repo may live under it, and an ancestor of `.git`
+    # is a gate-state write regardless of these rules.)
+    off_allowed = (
+        "cp /tmp/e $(printf scripts)/x.py",
+        "echo x > $(echo scripts)/lib/gate_hook.py",
+        f"cp -R {payload}/. {empty}/ && cp -R {empty}/. .",
+        "find /tmp/x -exec sh -c 'cp a scripts/x' \\;",
+        "find /tmp/x -name e.py -exec cp {} scripts/lib/gate_hook.py \\;",
+        "tar -xPf a.tar -C build",
+        "bsdtar -xf a.tar -s ,x,y, -C build",
+        "unzip -: a.zip -d build",
+        "cpio -i -D build < a.cpio",
+        "parallel cp /tmp/e ::: scripts/lib/gate_hook.py",
+        "ls | xargs sh -c 'cp $0 scripts/'",
+        "rsync -a --files-from=L S .",
+        "rsync -aR S/./x .",
+    )
+    for cmd in off_allowed:
+        assert not shell_writes_gate_file(cmd, root), cmd
+    assert not shell_writes_gate_file("find .git -name x -exec grep y {} +", root)
+    assert shell_writes_gate_file("find .git -name x -exec rm {} \\;", root)
+
+    home = Path(tempfile.mkdtemp()).resolve()
+    (home / ".claude").mkdir()
+
+    def bash(cmd: str) -> dict:
+        return {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": cmd}}
+
+    samples_denied = ("cp /tmp/e $(printf scripts)/x.py", "tar -xPf a.tar -C /tmp",
+                      "find /tmp/x -exec sh -c 'cp a scripts/x' \\;",
+                      "echo .git | xargs -I D cp -R P/. D")
+    save_gate(_enabled_gate(step="implement", plan_body_approved=True), root)
+    for cmd in samples_denied:
+        assert _claude_denies(claude_hook(bash(cmd), home=home)), cmd
+    for cmd in ("echo $(date)", "find . -name '*.py' -exec grep -l x {} +", "tar -xf a.tar -C build"):
+        assert _claude_allows(claude_hook(bash(cmd), home=home)), cmd
+    save_gate(dict(DEFAULT_GATE), root)
+    for cmd in ("cp /tmp/e $(printf scripts)/x.py", "tar -xPf a.tar -C build",
+                "find /tmp/x -exec sh -c 'cp a scripts/x' \\;", "parallel cp a ::: b"):
+        assert _claude_allows(claude_hook(bash(cmd), home=home)), cmd
+    print("PASS claude hook: blanket denials only while enabled; gate off unaffected")
+    shutil.rmtree(home, ignore_errors=True)
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _run_hook_timing_tests(root: Path) -> None:
+    """The hook answers well inside the 10 s host timeout; a stuck hook blocks (fail-closed)."""
+    import time  # noqa: PLC0415
+
+    save_gate(_enabled_gate(step="explore", allow_commit=False), root)
+    payload = {"tool_name": "Bash", "tool_input": {
+        "command": "rm -f /*/*/*/*/*/*/zz; echo x > .claude/settings.local.json"}}
+    start = time.monotonic()
+    res = claude_hook(payload)
+    took = time.monotonic() - start
+    assert took < 8 and (_claude_denies(res) or res[0] == 2), (took, res)
+    print(f"PASS wide glob + settings write: blocked in {took:.1f}s (< 8s)")
+    save_gate(dict(DEFAULT_GATE), root)
+
+    repo = _tmp_repo()
+    _copy_tooling(repo)
+    lib = repo / "scripts" / "lib" / "gate_hook.py"
+    original = lib.read_text(encoding="utf-8")
+    lib.write_text(original + "\n\ndef decide_pre_tool(payload, root):\n"
+                   "    import time\n    time.sleep(60)\n", encoding="utf-8")
+    py = resolve_python_argv()
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    stdin = json.dumps({"tool_name": "Write", "tool_input": {"file_path": "docs/x.md"}})
+
+    def run(argv: "list[str]", timeout_env: str) -> "tuple[subprocess.CompletedProcess, float]":
+        t0 = time.monotonic()
+        p = subprocess.run(argv, input=stdin, text=True, capture_output=True, cwd=str(repo),
+                           env={**env, "PHASE_GATE_HOOK_TIMEOUT": timeout_env}, timeout=30)
+        return p, time.monotonic() - t0
+
+    claude = [*py, "-I", str(repo / "scripts" / "claude_hook.py")]
+    p, took = run(claude, "1")
+    assert p.returncode == 2 and p.stdout == "" and "timed out" in p.stderr, (p.returncode, p.stderr)
+    assert took < 4, took
+    p, took = run(claude, "100")  # cannot be raised past 7 s
+    assert p.returncode == 2 and 6 <= took < 9.5, (p.returncode, took)
+    print(f"PASS claude hook watchdog: stuck decision -> rc 2 (env 1 s; env 100 clamped to 7 s: {took:.1f}s)")
+    p, took = run([*py, "-I", str(repo / "scripts" / "cursor_hook.py"), "gate_check"], "1")
+    assert p.returncode == 0 and json.loads(p.stdout)["permission"] == "deny" and took < 4, (p.stdout, took)
+    print("PASS cursor hook watchdog: stuck decision -> deny JSON, rc 0")
+
+    sh = shutil.which("sh")
+    if sh and hasattr(__import__("signal"), "alarm"):
+        # A C call that holds the GIL starves the timer thread: SIGALRM must still end it.
+        lib.write_text(original + "\n\ndef decide_pre_tool(payload, root):\n"
+                       "    import re\n    re.match(r'(a*)*b', 'a' * 64)\n", encoding="utf-8")
+        cmd = f'"{py[0]}" -I "$CLAUDE_PROJECT_DIR/scripts/claude_hook.py" || exit 2' if len(py) == 1 else None
+        if cmd:
+            t0 = time.monotonic()
+            p = subprocess.run([sh, "-c", cmd], input=stdin, text=True, capture_output=True,
+                               cwd=str(repo), env={**env, "CLAUDE_PROJECT_DIR": str(repo),
+                                                   "PHASE_GATE_HOOK_TIMEOUT": "1"}, timeout=30)
+            took = time.monotonic() - t0
+            assert p.returncode == 2 and p.stdout == "" and took < 5, (p.returncode, took)
+            print(f"PASS SIGALRM backstop: GIL-holding regex -> rc 2 via '|| exit 2' ({took:.1f}s)")
+    shutil.rmtree(repo, ignore_errors=True)
+
 
 if __name__ == "__main__":
     main()

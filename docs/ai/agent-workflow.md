@@ -12,7 +12,7 @@
 |----|------|
 | Rules | AI가 지킬 원칙 (`.cursor/rules/`) |
 | Skills | 킥오프·Phase·gate 절차 (`.cursor/skills/` · `.claude/skills/` · `.agents/skills/`) |
-| Hooks | Cursor: `.cursor/hooks.json` (gate + sessionStart handoff). Claude Code: `.claude/settings.json` (SessionStart handoff). Codex·Antigravity: `AGENTS.md` |
+| Hooks | Cursor: `.cursor/hooks.json` (gate + sessionStart handoff). Claude Code: `.claude/settings.json` (PreToolUse gate + SessionStart handoff). Codex·Antigravity: `AGENTS.md` |
 | Docs | 프로젝트 지식 |
 | Plans | 전체 Plan + Phase 상세 계획 |
 | Tests | AI 검증 + 사용자 테스트 |
