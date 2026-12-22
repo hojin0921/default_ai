@@ -56,6 +56,11 @@ def _emit_handoff_note(root, gate, *, reason: str, prev_phase: "int | None" = No
 _ADVANCE_CHECK_STEPS = frozenset(
     {"document", "plan", "implement", "verify", "review", "human_verify"}
 )
+# Going back from Verify or later to a step where code can change again: the earlier
+# verification no longer covers the code, so verify_approved / allow_commit are cleared
+# (Review -> Verify keeps them; moving forward never clears them). Any current step that
+# is not itself a code-change step (verify+, or a missing / unknown value) counts as "back".
+_CODE_CHANGE_STEPS = frozenset({"explore", "document", "plan", "implement"})
 
 
 def main(argv: "list[str]") -> int:
@@ -202,6 +207,17 @@ def main(argv: "list[str]") -> int:
             if not ok:
                 print(msg, file=sys.stderr)
                 return 1
+        reset = step in _CODE_CHANGE_STEPS and gate.get("step") not in _CODE_CHANGE_STEPS
+        if reset and (gate.get("verify_approved") or gate.get("allow_commit")):
+            print(
+                f"advance {step}: back from {gate.get('step')} -> verify_approved and "
+                "allow_commit cleared; run approve-verify and allow-commit again after "
+                "the next Verify.",
+                file=sys.stderr,
+            )
+        if reset:
+            gate["verify_approved"] = False
+            gate["allow_commit"] = False
         gate["step"] = step
         save_gate(gate, root)
         print(json.dumps(load_gate(root), ensure_ascii=False, indent=2))

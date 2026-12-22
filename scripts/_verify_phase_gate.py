@@ -430,6 +430,24 @@ def _run(root: Path) -> None:
     assert load_gate(root)["allow_commit"] is True
     print("PASS advance document keeps allow_commit")
 
+    for frm, to, cleared in (
+        ("verify", "implement", True), ("review", "plan", True),
+        ("human_verify", "explore", True), ("review", "verify", False),
+        ("verify", "review", False), ("implement", "verify", False),
+    ):
+        g = load_gate(root)
+        g.update(step=frm, verify_approved=True, allow_commit=True, explore_approved=True,
+                 document_approved=True, plan_body_approved=True, phase_has_ui=False)
+        save_gate(g, root)
+        p = gate_cmd("advance", to)
+        assert p.returncode == 0, (frm, to, p.stderr)
+        after = load_gate(root)
+        assert after["step"] == to, (frm, to)
+        assert after["verify_approved"] is (not cleared), (frm, to)
+        assert after["allow_commit"] is (not cleared), (frm, to)
+        assert ("cleared" in p.stderr) is cleared, (frm, to, p.stderr)
+    print("PASS advance back from verify+ clears verify_approved/allow_commit")
+
     tmp = Path(tempfile.mkdtemp())
     (tmp / ".cursor").mkdir()
     legacy = {
