@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Block merge commits when Large phase gate is on and allow_commit is false.
+# (`git merge` that creates a merge commit runs this hook, not pre-commit.)
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if [[ -z "${ROOT}" ]]; then
+  ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fi
+
+# -I: ignore PYTHONPATH/user site and keep scripts/ off sys.path (no planted sitecustomize etc.).
+exec python3 -I "${ROOT}/scripts/_phase_gate_check.py"

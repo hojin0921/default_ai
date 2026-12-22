@@ -13,6 +13,7 @@ import functools
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -142,13 +143,17 @@ def _git_common_dir_cached(root_str: str) -> str | None:
     lines = proc.stdout.splitlines()
     if proc.returncode != 0 or len(lines) < 2:
         return None
-    root = Path(root_str)
     # A non-repo folder nested inside some other repo must not share that repo's gate.
-    if os.path.normcase(str(Path(lines[0]).resolve())) != os.path.normcase(str(root)):
+    # samefile, not a string compare: on case-insensitive filesystems (macOS, Windows)
+    # git prints the stored case, which may differ from the case of `root`.
+    try:
+        if not os.path.samefile(lines[0], root_str):
+            return None
+    except OSError:
         return None
     common = Path(lines[1])
     if not common.is_absolute():
-        common = root / common
+        common = Path(lines[0]) / common  # git's spelling: one mirror path for any case
     return str(common.resolve())
 
 
@@ -627,6 +632,8 @@ def can_write_code(gate: dict[str, Any]) -> bool:
             return False
         if gate.get("phase_has_ui") and not gate.get("design_spec_approved"):
             return False
+    if gate.get("verify_approved"):
+        return False  # approved code stays as verified: advance implement to change it
     return True
 
 
@@ -726,6 +733,12 @@ def code_write_block_hint(gate: dict[str, Any]) -> str:
         return f"step={step}; code only in implement|verify|review."
     if step == "implement" and not gate.get("plan_body_approved"):
         return "plan_body_approved=false; senior-pm Plan + approve-plan-body first."
+    if gate.get("verify_approved"):
+        return (
+            "verify_approved=true: Verify already approved this code. To change it, run "
+            "./scripts/gate.sh advance implement first (clears verify_approved and "
+            "allow_commit), then Verify + approve-verify again."
+        )
     if gate.get("phase_has_ui") and not gate.get("design_spec_approved"):
         return "design_spec_approved=false; senior-design spec + approve-design-spec first."
     return ""
@@ -922,8 +935,16 @@ def _unwrap(seg: _Segment) -> list[_Segment]:
             if i is not None:
                 if shell in _POSIX_SHELLS and words[i + 1 : i + 2] == ["--"]:
                     i += 1  # `bash -c -- 'script'`
-                inner = " ".join(words[i + 1 :])
-                return [*pre, _Segment([], seg.targets), *_segments(inner)]
+                rest = words[i + 1 :]
+                if words[i].startswith("--") and "=" in words[i]:
+                    rest = [words[i].split("=", 1)[1], *rest]  # `fish --command=CODE`
+                inner = " ".join(rest)
+                targets = list(seg.targets)
+                if shell in ("pwsh", "powershell") and _CODE_WRITE_RE.search(inner):
+                    # .NET / PHP-style write calls inside -Command (`[IO.File]::WriteAllText(
+                    # 'src/a.ts', ...)`): their quoted literals are write targets.
+                    targets += [m for m in _QUOTED_RE.findall(inner) if m not in (".", "./")]
+                return [*pre, _Segment([], targets), *_segments(inner)]
             if seg.heredocs:  # `bash <<EOF` runs the body as a script
                 out = [*pre, _Segment([], seg.targets)]
                 for body in seg.heredocs:
@@ -976,20 +997,37 @@ def _inline_flag_index(shell: str, words: list[str]) -> int | None:
     """Index of the flag after which the rest of `words` is an inline script, else None.
 
     sh family: a short-flag cluster with `c` (`-c`, `-lc`, `-ec`; `-C` is noclobber).
-    cmd: `/c`, `/k`. pwsh/powershell: `-c`, `-command` or any prefix (`-com`).
+    fish also: `-C` (init command), `--command[=]`, `--init-command[=]` and unique
+    abbreviations (`--com`, `--ini`); for `--command=CODE` the index of that word.
+    cmd: `/c`, `/k`. pwsh/powershell: `-c`, `-command`, `-CommandWithArgs`, `-cwa` or any
+    prefix (`-com`).
     """
     for i, word in enumerate(words[1:], 1):
         if shell in _POSIX_SHELLS:
             if word.startswith("-") and not word.startswith("--") and "c" in word[1:]:
+                return i
+            if shell == "fish" and _fish_inline_flag(word):
                 return i
         elif shell == "cmd":
             if word.lower() in ("/c", "/k"):
                 return i
         else:
             name = _ps_name(word)
-            if name and name.startswith("c") and "command".startswith(name):
+            if name and name.startswith("c") and (
+                "command".startswith(name) or "commandwithargs".startswith(name)
+                or name == "cwa"
+            ):
                 return i
     return None
+
+
+def _fish_inline_flag(word: str) -> bool:
+    if word.startswith("-") and not word.startswith("--"):
+        return "C" in word[1:]
+    name = word.split("=", 1)[0]
+    return (len(name) >= 3 and "--command".startswith(name)) or (
+        len(name) >= 5 and "--init-command".startswith(name)
+    )
 
 
 def _strip_exe(name: str) -> str:
@@ -1014,8 +1052,22 @@ def _segments(command: str) -> list[_Segment]:
     return out
 
 
+# Versioned / alternative interpreter names (`python3.12`, `pypy3`, `py -3`, `perl5.36`,
+# `php8.2`) are judged as the plain interpreter.
+_VERSIONED_RE = re.compile(r"^(python|pypy|py|node|ruby|perl|php)[\d.]*$")
+
+
+def _norm_cmd(name: str) -> str:
+    name = _strip_exe(name)
+    m = _VERSIONED_RE.match(name)
+    if not m:
+        return name
+    base = m.group(1)
+    return "python" if base in ("pypy", "py") else base
+
+
 def _cmd(words: list[str]) -> str:
-    return _strip_exe(Path(words[0]).name.lower()) if words else ""
+    return _norm_cmd(Path(words[0]).name.lower()) if words else ""
 
 
 def _non_flags(words: list[str]) -> list[str]:
@@ -1195,20 +1247,95 @@ def shell_mutates_gate(command: str) -> bool:
     return False
 
 
-def shell_is_git_commit(command: str) -> bool:
-    """True when any simple command (incl. `bash -c`, `git -c k=v commit`) is git commit."""
+# git subcommands that create commits (or move branch refs), with the flags that make a
+# run create none. An empty set: always counts.
+_GIT_COMMIT_SUBS: "dict[str, frozenset[str]]" = {
+    "commit": frozenset(),
+    "commit-tree": frozenset(),
+    "update-ref": frozenset(),
+    "merge": frozenset({"--ff-only", "--abort", "--quit"}),
+    "pull": frozenset({"--ff-only"}),
+    "cherry-pick": frozenset({"-n", "--no-commit", "--abort", "--quit"}),
+    "revert": frozenset({"-n", "--no-commit", "--abort", "--quit"}),
+    "rebase": frozenset({"--abort", "--quit"}),
+    "am": frozenset({"--abort", "--quit"}),
+}
+# Builtins never resolve as aliases; any other subcommand is looked up as `alias.<name>`.
+_GIT_BUILTINS = frozenset(
+    """add am annotate apply archive bisect blame branch bundle cat-file check-attr
+    check-ignore check-mailmap check-ref-format checkout checkout-index cherry cherry-pick
+    citool clean clone column commit commit-graph commit-tree config count-objects
+    credential daemon describe diff diff-files diff-index diff-tree difftool fast-export
+    fast-import fetch fetch-pack filter-branch fmt-merge-msg for-each-ref for-each-repo
+    format-patch fsck gc grep gui hash-object help hook index-pack init init-db
+    interpret-trailers log ls-files ls-remote ls-tree mailinfo mailsplit maintenance merge
+    merge-base merge-file merge-index merge-tree mergetool mktag mktree multi-pack-index mv
+    name-rev notes pack-objects pack-refs patch-id prune pull push range-diff read-tree
+    rebase reflog remote repack replace rerere reset restore rev-list rev-parse revert rm
+    send-email shortlog show show-branch show-ref sparse-checkout stage stash status
+    submodule switch symbolic-ref tag update-index update-ref var verify-commit verify-pack
+    verify-tag version whatchanged worktree write-tree""".split()
+)
+_GIT_ALIAS_NAME_RE = re.compile(r"[A-Za-z0-9][\w.-]*")
+
+
+def _git_alias(root: Path | None, name: str) -> str | None:
+    """`git config --get alias.<name>` in the repo (read-only), or None."""
+    if not _GIT_ALIAS_NAME_RE.fullmatch(name):
+        return None
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_DROP}
+    try:
+        proc = subprocess.run(
+            ["git", "config", "--get", "alias." + name],
+            cwd=str(root or find_repo_root()),
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    value = proc.stdout.strip()
+    return value if proc.returncode == 0 and value else None
+
+
+def _git_creates_commit(words: list[str], root: Path | None, depth: int = 0) -> bool:
+    i = _git_sub_index(words)
+    if any("alias." in w.lower() for w in words[1:i]):
+        return True  # `git -c alias.c=commit c`, `--config-env=alias.c=VAR`
+    if i >= len(words):
+        return False
+    sub, rest = words[i], words[i + 1 :]
+    if sub in _GIT_COMMIT_SUBS:
+        return not _GIT_COMMIT_SUBS[sub] & set(rest)
+    if sub in _GIT_BUILTINS or depth >= 5:
+        return False
+    alias = _git_alias(root, sub)
+    if alias is None:
+        return False  # not an alias (or git unavailable): unknown command, as before
+    if alias.startswith("!"):
+        return True  # shell alias: may run anything
+    try:
+        alias_words = shlex.split(alias)
+    except ValueError:
+        return True
+    return _git_creates_commit(["git", *alias_words, *rest], root, depth + 1)
+
+
+def shell_is_git_commit(command: str, root: Path | None = None) -> bool:
+    """True when any simple command (incl. `bash -c`, `git -c k=v commit`) creates a git
+    commit: commit, merge, pull, cherry-pick, revert, rebase, am (each unless a no-commit
+    flag such as `--ff-only` / `-n` / `--abort`), commit-tree, update-ref, a `-c alias.*`
+    on the command line, or an alias (looked up in `root`'s git config) that resolves to
+    one of these or to a shell command (`!...`)."""
     try:
         segs = _segments(command)
     except ValueError:
-        return bool(re.search(r"\bgit\b.*\bcommit\b", command))
-    for seg in segs:
-        words = seg.words
-        if _cmd(words) != "git":
-            continue
-        i = _git_sub_index(words)
-        if i < len(words) and words[i] == "commit":
-            return True
-    return False
+        return bool(re.search(
+            r"\bgit\b.*\b(?:commit|merge|pull|cherry-pick|revert|rebase|am|update-ref)\b",
+            command,
+        ))
+    return any(_cmd(seg.words) == "git" and _git_creates_commit(seg.words, root) for seg in segs)
 
 
 # Write/delete/exec APIs in inline code (Python, Node, Ruby, Perl, ...). Code without one
@@ -1223,6 +1350,9 @@ _CODE_WRITE_RE = re.compile(
     r"|copy\w*|cp(?:Sync|_\w+)?|move|mv|mkdir\w*|makedirs|touch|delete|utime\w*"
     r"|system|popen|Popen|exec\w*|spawn\w*|run|call|check_call|check_output"
     r"|getoutput|getstatusoutput)\b"
+    # .NET File APIs, PowerShell cmdlets, PHP: `[IO.File]::WriteAllText(...)`, `Out-File`.
+    r"|\b(?:WriteAll\w*|AppendAll\w*|file_put_contents)\b"
+    r"|(?i:\b(?:set-content|add-content|out-file)\b)"
 )
 
 
@@ -1429,7 +1559,7 @@ _PIECE_SPLIT_RE = re.compile(r"[;&|\n]")
 
 
 def _bare_cmd(token: str) -> str:
-    return _strip_exe(token.strip("'\"\\").replace("\\", "/").rsplit("/", 1)[-1].lower())
+    return _norm_cmd(token.strip("'\"\\").replace("\\", "/").rsplit("/", 1)[-1].lower())
 
 
 def _runs_writer_after(text: str, triggers: "set[str] | frozenset[str]") -> bool:
@@ -1533,6 +1663,28 @@ def _ps_path_args(words: list[str]) -> list[str]:
     return paths + joined
 
 
+# Commands whose output file is an option value: (short letter, long names).
+_OUTPUT_OPTS = {
+    "curl": ("o", ("--output",)),
+    "wget": ("O", ("--output-document",)),
+    "sort": ("o", ("--output",)),
+}
+
+
+def _opt_values(words: list[str], short: str, longs: "tuple[str, ...]") -> list[str]:
+    """Values of `-o F`, `-oF`, `-sSo F`, `--output F`, `--output=F`."""
+    out: list[str] = []
+    for i, w in enumerate(words[1:], 1):
+        nxt = words[i + 1] if i + 1 < len(words) else ""
+        if w.startswith("--"):
+            name, eq, value = w.partition("=")
+            if name in longs:
+                out.append(value if eq else nxt)
+        elif w.startswith("-") and short in w[1:]:
+            out.append(w[w.index(short, 1) + 1 :] or nxt)
+    return [v for v in out if v]
+
+
 def _git_short_has(rest: list[str], letter: str) -> bool:
     return any(a.startswith("-") and not a.startswith("--") and letter in a[1:] for a in rest)
 
@@ -1587,6 +1739,8 @@ def _write_candidates(seg: _Segment) -> list[str]:
         candidates.extend(args)
     elif cmd == "dd":
         candidates.extend(a[3:] for a in args if a.startswith("of="))
+    elif cmd in _OUTPUT_OPTS:
+        candidates.extend(_opt_values(words, *_OUTPUT_OPTS[cmd]))
     elif cmd == "git":
         i = _git_sub_index(words)
         sub, rest = (words[i], words[i + 1 :]) if i < len(words) else ("", [])
@@ -1599,6 +1753,109 @@ def _write_candidates(seg: _Segment) -> list[str]:
             candidates.extend(w for w in rest if not w.startswith("-"))
     candidates.extend(_code_strings(seg))
     return candidates
+
+
+# --- Tools that write files the command line does not name (patches, formatters,
+# scaffolders). They count as code writes wherever they run: allowed only when code
+# writing is (implement, or verify before approve-verify).
+
+_RUNNERS = frozenset({"npx", "bunx", "pnpx", "uvx"})
+_RUNNER_SUBS = frozenset({"exec", "dlx", "x", "run"})
+_PKG_MANAGERS = frozenset({"npm", "pnpm", "yarn", "bun"})
+_GIT_APPLY_READ = frozenset({"--check", "--stat", "--numstat", "--summary"})
+
+
+def _first_arg(words: list[str], start: int = 1) -> int:
+    return next((j for j in range(start, len(words)) if not words[j].startswith("-")), len(words))
+
+
+def _runner_inner(words: list[str]) -> list[str] | None:
+    """Words of the tool a package runner starts: `npx|bunx|pnpx|uvx X`, `npm exec|x X`,
+    `pnpm|yarn exec|dlx X`, `bun x|run X`, `uv|poetry|pipx run X`, `yarn|pnpm X`."""
+    cmd = _cmd(words)
+    if cmd in _RUNNERS:
+        start = 1
+    elif cmd in (*_PKG_MANAGERS, "uv", "poetry", "pipx"):
+        i = _first_arg(words)
+        if i < len(words) and words[i] in _RUNNER_SUBS:
+            start = i + 1
+        elif cmd in ("pnpm", "yarn"):
+            start = i  # `yarn prettier --write .` runs the bin
+        else:
+            return None
+    else:
+        return None
+    j = _first_arg(words, start)
+    if j >= len(words):
+        return None
+    name = words[j]  # `prettier@3`, `@biomejs/biome@1`: drop the version
+    name = "@" + name[1:].split("@", 1)[0] if name.startswith("@") else name.split("@", 1)[0]
+    return [name, *words[j + 1 :]]
+
+
+def _formatter_writes(words: list[str]) -> bool:
+    cmd = _cmd(words)
+    rest = words[1:]
+    i = _first_arg(words)
+    sub = words[i] if i < len(words) else ""
+    if cmd == "prettier":
+        return "--write" in rest or "-w" in rest
+    if cmd == "eslint":
+        return "--fix" in rest
+    if cmd == "black":
+        return not set(rest) & {"--check", "--diff", "--version", "--help", "-h"}
+    if cmd == "ruff":
+        if "--diff" in rest:
+            return False
+        return "--check" not in rest if sub == "format" else "--fix" in rest
+    if cmd == "gofmt":
+        return "-w" in rest
+    if cmd in ("cargo", "go") and sub == "fmt":
+        return "--check" not in rest
+    return False
+
+
+def _scaffolds(words: list[str]) -> bool:
+    cmd = _cmd(words)
+    i = _first_arg(words)
+    sub = words[i] if i < len(words) else ""
+    if cmd in _PKG_MANAGERS and sub in ("create", "init"):
+        return True
+    if cmd == "cargo" and sub in ("new", "init"):
+        return True
+    return cmd in ("django-admin", "django-admin.py") and sub in ("startproject", "startapp")
+
+
+def _tool_writes_code(words: list[str]) -> str | None:
+    """Label of a patch / formatter / scaffolder run that writes files, else None.
+
+    `git apply` (not --check/--stat/--numstat/--summary), `patch` (not --dry-run),
+    prettier --write, eslint --fix, black, ruff --fix / ruff format, gofmt -w, cargo|go
+    fmt (each without --check/--diff), npm|pnpm|yarn|bun create|init, `npx create-*`,
+    cargo new|init, django-admin startproject|startapp; also via npx / pnpm exec / yarn /
+    bunx / uv run / poetry run.
+    """
+    cmd = _cmd(words)
+    if cmd == "git":
+        i = _git_sub_index(words)
+        rest = words[i + 1 :]
+        if words[i : i + 1] == ["apply"] and ("--apply" in rest or not _GIT_APPLY_READ & set(rest)):
+            return "git apply (writes the files named in the patch)"
+        return None
+    if cmd == "patch" and "--dry-run" not in words[1:]:
+        return "patch (writes the files named in the patch)"
+    for _ in range(3):  # `pnpm exec npx prettier --write`
+        if _scaffolds(words):
+            return f"{_cmd(words)} scaffolder (creates project files)"
+        if _formatter_writes(words):
+            return f"{_cmd(words)} formatter in write mode"
+        inner = _runner_inner(words)
+        if not inner:
+            return None
+        if Path(inner[0]).name.lower().startswith("create-"):
+            return f"{inner[0]} scaffolder (creates project files)"
+        words = inner
+    return None
 
 
 _CODE_PATH_RE = re.compile(
@@ -1816,6 +2073,31 @@ def _unknown_dir_writes_code(path: str) -> bool:
     return ".." in parts or any(fnmatch.fnmatchcase(n, parts[0]) for n in names)
 
 
+_ASSIGN_RE = re.compile(r"(?:^|[\s;&|(])([A-Za-z_]\w*)=(\"[^\"]*\"|'[^']*'|[^\s;&|()]*)")
+_FOR_RE = re.compile(r"\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;\n]*)")
+
+
+def _assigned_vars(command: str) -> "dict[str, set[str]]":
+    """Values given to shell variables in the command itself (`D=src; ...`,
+    `export D=src`, `for D in src lib; do ...`)."""
+    found: "dict[str, set[str]]" = {}
+    for name, value in _ASSIGN_RE.findall(command):
+        found.setdefault(name, set()).add(value.strip("'\""))
+    for name, values in _FOR_RE.findall(command):
+        found.setdefault(name, set()).update(v.strip("'\"") for v in values.split())
+    return found
+
+
+def _with_vars(path: str, assigned: "dict[str, set[str]]") -> list[str]:
+    """`$D/a.py` with each value assigned to D in the command (`src/a.py`)."""
+    out = []
+    for name, values in assigned.items():
+        pattern = re.compile(r"\$(?:\{" + name + r"\}|" + name + r"(?!\w))")
+        if pattern.search(path):
+            out.extend(pattern.sub(lambda _m, v=v: v, path) for v in values)
+    return out
+
+
 def shell_writes_code(
     command: str, root: Path | None = None, cwd: str | None = None
 ) -> str | None:
@@ -1832,11 +2114,17 @@ def shell_writes_code(
         return m.group(1) if m else None
     root = root or find_repo_root()
     root_s = os.path.realpath(str(root))
+    assigned = _assigned_vars(command) if "$" in command else {}
     for seg, dirs, unknown in _walk_dirs(segs, root, cwd):
+        tool = _tool_writes_code(seg.words)
+        if tool:
+            return tool
         for path in _write_candidates(seg):
             if not path:
                 continue
             paths, unknown_root = _targets_in(path, dirs, root_s)
+            for variant in _with_vars(path, assigned) if "$" in path else []:
+                paths += _targets_in(variant, dirs, root_s)[0]
             if unknown_root or any(is_code_path(p, root) for p in paths):
                 return path
             if unknown and _unknown_dir_writes_code(path):

@@ -57,10 +57,13 @@ _ADVANCE_CHECK_STEPS = frozenset(
     {"document", "plan", "implement", "verify", "review", "human_verify"}
 )
 # Going back from Verify or later to a step where code can change again: the earlier
-# verification no longer covers the code, so verify_approved / allow_commit are cleared
-# (Review -> Verify keeps them; moving forward never clears them). Any current step that
-# is not itself a code-change step (verify+, or a missing / unknown value) counts as "back".
+# verification no longer covers the code, so verify_approved / allow_commit are cleared.
+# Any current step that is not itself a code-change step (verify+, or a missing / unknown
+# value) counts as "back"; so does any move to a code-change step while verify_approved
+# is set. Review / Human Verify -> Verify also clears them (Verify starts over, and code
+# writes are open again until approve-verify). Moving forward never clears them.
 _CODE_CHANGE_STEPS = frozenset({"explore", "document", "plan", "implement"})
+_AFTER_VERIFY_STEPS = frozenset({"review", "human_verify"})
 
 
 def main(argv: "list[str]") -> int:
@@ -214,7 +217,10 @@ def main(argv: "list[str]") -> int:
             if not ok:
                 print(msg, file=sys.stderr)
                 return 1
-        reset = step in _CODE_CHANGE_STEPS and gate.get("step") not in _CODE_CHANGE_STEPS
+        reset = (
+            step in _CODE_CHANGE_STEPS
+            and (gate.get("step") not in _CODE_CHANGE_STEPS or bool(gate.get("verify_approved")))
+        ) or (step == "verify" and gate.get("step") in _AFTER_VERIFY_STEPS)
         if reset and (gate.get("verify_approved") or gate.get("allow_commit")):
             print(
                 f"advance {step}: back from {gate.get('step')} -> verify_approved and "

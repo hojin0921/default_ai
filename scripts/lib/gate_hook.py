@@ -69,13 +69,18 @@ def _shell_reason(
             "scripts/) or discards state (git stash, reset --hard, clean -x, "
             f"checkout/restore .). A human may run {gate_cli_hint()} off first."
         )
-    if shell_is_git_commit(command) and not can_commit(gate):
+    # can_commit first: the alias lookup in shell_is_git_commit runs git only when needed.
+    if not can_commit(gate) and shell_is_git_commit(command, root):
         hint = ""
         if gate.get("enabled") and gate.get("allow_commit") and not gate.get("verify_approved"):
             hint = " verify_approved=false; run approve-verify before allow-commit."
         elif gate.get("enabled") and not gate.get("allow_commit"):
             hint = " allow_commit=false; pick 통과 in chat (approve-verify + allow-commit)."
-        return "phase-gate: git commit blocked." + hint + f" Or {gate_cli_hint()} off for Small work."
+        return (
+            "phase-gate: git commit blocked (also merge, pull, cherry-pick, revert, rebase, "
+            "am, commit-tree, update-ref and git aliases that create commits)."
+            + hint + f" Or {gate_cli_hint()} off for Small work."
+        )
     code_path = shell_writes_code(command, root, cwd)
     if code_path and not can_write_code(gate):
         hint = code_write_block_hint(gate)

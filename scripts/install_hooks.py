@@ -223,6 +223,7 @@ def main() -> int:
 
     executables = [
         ROOT / ".githooks" / "pre-commit",
+        ROOT / ".githooks" / "pre-merge-commit",
         ROOT / "scripts" / "gate.sh",
         ROOT / "scripts" / "phase-gate-check.sh",
         ROOT / "scripts" / "install-hooks.sh",

@@ -529,7 +529,8 @@ def _run(root: Path) -> None:
 
     for frm, to, cleared in (
         ("verify", "implement", True), ("review", "plan", True),
-        ("human_verify", "explore", True), ("review", "verify", False),
+        ("human_verify", "explore", True), ("review", "verify", True),
+        ("human_verify", "verify", True),
         ("verify", "review", False), ("implement", "verify", False),
     ):
         g = load_gate(root)
@@ -544,6 +545,37 @@ def _run(root: Path) -> None:
         assert after["allow_commit"] is (not cleared), (frm, to)
         assert ("cleared" in p.stderr) is cleared, (frm, to, p.stderr)
     print("PASS advance back from verify+ clears verify_approved/allow_commit")
+
+    # A5: after approve-verify, code writes are blocked until `advance implement`.
+    g = load_gate(root)
+    g.update(enabled=True, plan_approved=True, step="verify", verify_approved=False,
+             allow_commit=False, plan_body_approved=True, phase_has_ui=False)
+    save_gate(g, root)
+    write = {"hook_event_name": "PreToolUse", "tool_name": "Write",
+             "tool_input": {"file_path": "src/a.py", "content": "x"}}
+    assert _claude_allows(claude_hook(write)), "fix-forward before approve-verify"
+    p = gate_cmd("approve-verify")
+    assert p.returncode == 0, p.stderr
+    assert not can_write_code(load_gate(root))
+    rc, out, _ = claude_hook(write)
+    reason = out["hookSpecificOutput"]["permissionDecisionReason"] if out else ""
+    assert _claude_denies((rc, out, "")) and "advance implement" in reason, reason
+    res = claude_hook({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                       "tool_input": {"command": "echo x > src/a.py"}})
+    assert _claude_denies(res), res
+    p = gate_cmd("advance", "implement")
+    assert p.returncode == 0, p.stderr
+    after = load_gate(root)
+    assert after["verify_approved"] is False and after["allow_commit"] is False
+    assert _claude_allows(claude_hook(write))
+    # verify_approved left set at a code step (inconsistent state): advance still clears it.
+    g = load_gate(root)
+    g.update(step="implement", verify_approved=True, allow_commit=True)
+    save_gate(g, root)
+    assert not can_write_code(load_gate(root))
+    p = gate_cmd("advance", "implement")
+    assert p.returncode == 0 and load_gate(root)["verify_approved"] is False, p.stderr
+    print("PASS A5 approve-verify blocks code writes until advance implement")
 
     # Gate off: approve-verify / next-phase keep the permissive behavior.
     g_off = load_gate(root)
@@ -981,6 +1013,9 @@ def _run_mirror_tests(root: Path) -> None:
     _run_copy_sync_tests()
     _run_hook_timing_tests(root)
     _run_in_place_and_wrapper_tests()
+    _run_mirror_case_test()
+    _run_commit_creating_tests()
+    _run_tool_writer_tests()
 
 
 def _copy_tooling(repo: Path) -> None:
@@ -1752,6 +1787,156 @@ def _run_in_place_and_wrapper_tests() -> None:
         shutil.rmtree(repo, ignore_errors=True)
     print("PASS perl write args / switch clusters (-F, #!, <> magic open), pwsh -File, "
           "sh -c --, sed/awk long abbreviations, -EncodedCommand message")
+
+
+def _run_mirror_case_test() -> None:
+    """A1: the mirror is found when the root is spelled in another case (macOS/Windows)."""
+    if sys.platform not in ("darwin", "win32"):
+        print("SKIP mirror path with differently-cased root (case-sensitive platform)")
+        return
+    repo = _tmp_repo()
+    try:
+        name = repo.name
+        k = next((i for i, ch in enumerate(name) if ch.isalpha()), None)
+        other = repo.with_name(name[:k] + name[k].swapcase() + name[k + 1 :]) if k is not None else repo
+        if other == repo or not other.exists():
+            print("SKIP mirror path with differently-cased root (case-sensitive filesystem)")
+            return
+        normal = mirror_path(repo)
+        assert normal is not None
+        cased = mirror_path(other)
+        assert cased is not None and os.path.samefile(cased.parent, normal.parent), cased
+        assert cased == normal, (cased, normal)
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+    print("PASS mirror path with differently-cased root")
+
+
+def _run_commit_creating_tests() -> None:
+    """A2: commit-creating git commands (merge, pull, cherry-pick, revert, rebase, am,
+    commit-tree, update-ref, `-c alias.*`, repo aliases) are blocked like `git commit`
+    while allow_commit is false; their no-commit forms and read commands are not."""
+    from lib.gate_hook import decide_pre_tool  # noqa: PLC0415
+
+    repo = _tmp_repo()
+
+    def deny(cmd: str) -> "str | None":
+        return decide_pre_tool({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                "tool_input": {"command": cmd}}, repo)
+
+    try:
+        _git(repo, "config", "alias.ci", "commit")
+        _git(repo, "config", "alias.sh-alias", "!git commit -m x")
+        _git(repo, "config", "alias.mg", "merge --no-ff")
+        _git(repo, "config", "alias.ffm", "merge --ff-only")
+        _git(repo, "config", "alias.lg", "log --oneline")
+        blocked = (
+            "git commit -m x", "git merge feat", "git merge --no-ff feat",
+            "git merge --continue", "git cherry-pick abc", "git revert abc",
+            "git rebase main", "git rebase --continue", "git am x.patch",
+            "git commit-tree t -p HEAD", "git update-ref refs/heads/main abc", "git pull",
+            "git pull --rebase", "git -C . merge feat", "git -c alias.c=commit c -m x",
+            "git ci -m x", "git sh-alias", "git mg feat", 'bash -c "git ci -m x"',
+        )
+        allowed = (
+            "git merge --ff-only feat", "git merge --abort", "git cherry-pick -n abc",
+            "git cherry-pick --no-commit abc", "git revert --abort", "git rebase --abort",
+            "git am --quit", "git pull --ff-only", "git log", "git status", "git diff",
+            "git fetch", "git ffm feat", "git lg", "git no-such-alias",
+            "git log --grep merge",
+        )
+        for cmd in blocked:
+            assert shell_is_git_commit(cmd, repo), cmd
+        for cmd in allowed:
+            assert not shell_is_git_commit(cmd, repo), cmd
+        save_gate(_enabled_gate(step="implement", plan_body_approved=True,
+                                allow_commit=False), repo)
+        for cmd in blocked:
+            reason = deny(cmd) or ""
+            assert "git commit blocked" in reason, (cmd, reason)
+        for cmd in allowed:
+            assert deny(cmd) is None, cmd
+        save_gate(_enabled_gate(step="review", verify_approved=True, allow_commit=True), repo)
+        for cmd in (*blocked, *allowed):
+            assert deny(cmd) is None, cmd
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+    hook_file = ROOT / ".githooks" / "pre-merge-commit"
+    assert hook_file.is_file() and os.access(hook_file, os.X_OK)
+    assert "_phase_gate_check.py" in hook_file.read_text(encoding="utf-8")
+    print("PASS commit-creating git commands / aliases blocked without allow_commit "
+          "(+ pre-merge-commit hook)")
+
+
+def _run_tool_writer_tests() -> None:
+    """A3: versioned interpreters, git apply / patch, formatters in write mode,
+    scaffolders, curl/wget/sort output files, pwsh -CommandWithArgs, fish --command,
+    .NET / PHP write APIs, variable-built code paths: denied at explore; read-only /
+    check forms allowed; everything allowed at implement."""
+    from lib.gate_hook import decide_pre_tool  # noqa: PLC0415
+
+    repo = _tmp_repo()
+
+    def deny(cmd: str) -> "str | None":
+        return decide_pre_tool({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                "tool_input": {"command": cmd}}, repo)
+
+    writers = (
+        "python3.12 -c \"open('src/a.py','w')\"",
+        "python3.11 -c \"open('src/a.py','w')\"",
+        "pypy3 -c \"open('src/a.py','w')\"",
+        "py -3 -c \"open('src/a.py','w')\"",
+        "py -3.12 -c \"open('src/a.py','w')\"",
+        "git apply fix.patch", "git apply --index fix.patch", "git apply --stat --apply x.patch",
+        "patch -p1 < fix.patch", "patch src/a.py fix.diff",
+        "prettier --write .", "npx prettier -w src", "pnpm exec prettier --write .",
+        "yarn prettier --write .", "bunx prettier@3 --write .", "eslint --fix src",
+        "npx eslint --fix .", "black .", "uv run black .", "poetry run black src",
+        "ruff --fix .", "ruff check --fix .", "ruff format", "uv run ruff format .",
+        "gofmt -w .", "go fmt ./...", "cargo fmt",
+        "npm create vite@latest app", "pnpm create vite", "yarn create next-app",
+        "bun create x", "npm init", "npm init -y", "npx create-react-app app",
+        "pnpm dlx create-vite app", "cargo new app", "cargo init",
+        "django-admin startproject site", "django-admin startapp polls",
+        "curl -o src/a.py https://example.invalid/a", "curl -sSLo src/a.py https://x.invalid",
+        "curl --output=src/a.py https://x.invalid", "wget -O src/a.py https://x.invalid",
+        "wget --output-document src/a.py https://x.invalid", "sort -o src/a.txt src/a.txt",
+        "pwsh -CommandWithArgs 'Set-Content src/a.ts x'", "pwsh -cwa 'Remove-Item src/a.ts'",
+        "pwsh -Command \"[IO.File]::WriteAllText('src/a.ts','x')\"",
+        "pwsh -c \"[System.IO.File]::AppendAllText('src/a.ts','x')\"",
+        "php -r \"file_put_contents('src/a.php','x');\"",
+        "fish -c 'echo x > src/a.py'", "fish --command='echo x > src/a.py'",
+        "fish --command 'rm src/a.py'", "fish -C 'rm src/a.py'",
+        "D=src; echo x > $D/a.py",
+    )
+    readers = (
+        "python3.12 -c \"print(open('src/a.py').read())\"", "py -3 -m pytest src",
+        "git apply --check fix.patch", "git apply --stat fix.patch",
+        "git apply --numstat fix.patch", "git apply --summary fix.patch",
+        "patch --dry-run -p1 < fix.patch", "prettier --check .", "npx prettier --check .",
+        "eslint src", "black --check .", "black --diff src", "ruff check .",
+        "ruff format --check", "ruff format --diff .", "ruff check --fix --diff .",
+        "gofmt -l .", "cargo fmt --check", "cargo fmt -- --check", "cargo build",
+        "npm install", "npm test", "yarn install", "pnpm test", "npx tsc --noEmit",
+        "uv run pytest", "curl -o /tmp/a.py https://x.invalid", "curl https://x.invalid",
+        "wget -O docs/a.md https://x.invalid", "sort src/a.txt", "sort -o /tmp/s src/a.txt",
+        "pwsh -cwa 'Get-Content src/a.ts'", "fish -c 'cat src/a.py'",
+        "pwsh -Command \"Write-Output 'src/a.ts'\"",
+    )
+    try:
+        save_gate(_enabled_gate(step="explore", allow_commit=False), repo)
+        for cmd in writers:
+            reason = deny(cmd) or ""
+            assert "code path blocked" in reason, (cmd, reason)
+        for cmd in readers:
+            assert deny(cmd) is None, cmd
+        save_gate(_enabled_gate(step="implement", plan_body_approved=True), repo)
+        for cmd in (*writers, *readers):
+            assert deny(cmd) is None, cmd
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+    print("PASS versioned interpreters, git apply/patch, formatters, scaffolders, "
+          "curl/wget/sort -o, pwsh -cwa, fish --command, .NET/PHP writes, $VAR paths")
 
 
 def _run_code_path_normalize_tests() -> None:
