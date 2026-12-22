@@ -47,7 +47,7 @@ Large·킥오프는 승인 없이 구현하지 않는다.
 2. **Document** — 이해한 내용을 관련 `docs/`·필요 시 README에 반영 (추측으로 TODO를 채우지 않음). 기초 product/architecture는 킥오프 K3. Delivery Document는 변경분. **한눈 그림** (Explore와 같거나 변경분)
 3. **Plan** — 이 Phase를 어떻게 구현할지 상세 계획(변경 파일·순서·테스트·User Test Guide 초안). **UI Phase면 `senior-pm` → `senior-design` 시각 스펙 필수.** Status 반영 후 **사람 승인 대기**. 승인 전 구현 금지
 4. **Implement** — **`senior-dev`만** 코드. UI면 디자인 스펙 준수. 승인한 이 Phase 범위만 최소 변경으로 구현. 실행 가능하면 **실행 가이드**(채팅 + README/`docs/development.md`)
-5. **Verify** — **`senior-qa`** → (코드 Phase) **`senior-security`**: **`## 보안 점검 시작`** 알림 후 점검 → **`## 보안 점검 완료`**·결과. 생략 시 **`## 보안 점검 생략`**. **보안 점검 결과**를 직접 확인 가이드 **앞에** 표시.
+5. **Verify** — **`senior-qa`** ∥ (코드 Phase) **`senior-security`** 1차 **병렬** → (Large) 이중·최종 재점검 / (Medium) 1회: 차수마다 **`## 보안 점검 시작`** 알림 후 점검 → **`## 보안 점검 완료`**·결과. 생략 시 **`## 보안 점검 생략`**. 순서: 보안 점검 결과(최종 재점검 통과) → (마지막 Phase면 실행 가이드·역할 기여) → 직접 확인 가이드.
 6. **Review** — **`senior-qa`** → **`senior-architect`**. **마지막 Phase**는 **`senior-security`**로 branch 전체 보안 게이트 후 **Human Verify** 대기
 
 “다음 Phase 진행” 전에는 Phase N+1의 Explore도 시작하지 않는다.

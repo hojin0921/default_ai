@@ -7,13 +7,15 @@
 사람은 **한 채팅**의 오케스트레이터와만 대화한다. 오케스트레이터는 단계에 맞는 **전문 에이전트**를 띄우고, 사람 선택 후에만 `gate.sh`를 돌린다.  
 지시(`AGENTS.md` / `CLAUDE.md`)와 **Skill**(Quality bar)은 도구별 스킬 경로에 두고, **Agent 정의**(격리·띄우기)는 도구별 에이전트 경로에 둔다. 게이트는 CLI+git hook으로 공통. Cursor 훅은 Cursor 전용.
 
-### 현재 (Phase 1 Implement 후)
+### 현재 구조
 
 - 에이전트 여섯이 네 경로에 있음: `.cursor/agents/*.md`, `.claude/agents/*.md`, `.agents/agents/*.md` (`subagent: true`), `.codex/agents/*.toml`
-- `delivery-phase` / `project-kickoff`에 **Specialist launch** (호스트 spawn, 없으면 Isolation Pass, 오케스트레이터 본문 금지)
+- `delivery-phase` / `project-kickoff`에 **Specialist launch** (호스트 spawn, 없으면 Isolation Pass, 오케스트레이터 본문 금지). 작업 크기(Small/Medium/Large)는 `delivery-phase` § Task size
 - `phase-gate`: 전문 에이전트는 mutating `gate.sh` 금지
 - `senior-*` Skill: spawn된 전문가 문단. 세 스킬 경로 동일
-- 사람 가이드는 Phase 2: `guide.md` §2-2에 오케스트레이터 + 전문 에이전트. FAQ에 디자이너/기획자 질문.
+- 게이트 판정은 `scripts/lib/phase_gate.py` 한 곳. 호스트 훅(Cursor `scripts/cursor_hook.py`, Claude Code `scripts/claude_hook.py`)과 git 훅(`.githooks/pre-commit`, `pre-merge-commit`)이 같은 판정을 쓴다
+- 설치: `install-hooks`(git `core.hooksPath` + 호스트 훅 병합), `new-project`(새 폴더로 복사·병합)
+- 사람 가이드: `guide.md` §0 전체 흐름, §2-2 오케스트레이터 + 전문 에이전트, FAQ에 디자이너/기획자 질문.
 
 ## Application Structure
 
@@ -29,9 +31,12 @@
 | `AGENTS.md` | 공통 | 상시 규칙 |
 | `CLAUDE.md` | Claude Code | `AGENTS.md`를 가리키는 진입 |
 | `.cursor/gate.json` + `scripts/gate.sh` | 공통 CLI | 단계·승인 상태 |
-| `.githooks/pre-commit` | git (도구 무관) | 커밋 잠금 |
-| `.cursor/hooks.json` | Cursor | 구현 전 쓰기 차단 + **sessionStart** handoff |
-| `.claude/settings.json` | Claude Code | 구현 전 쓰기 차단(**PreToolUse**) + **SessionStart** handoff |
+| `.githooks/pre-commit`, `.githooks/pre-merge-commit` | git (도구 무관) | 커밋 잠금 (merge 커밋 포함) |
+| `.cursor/hooks.json` → `scripts/cursor_hook.py` | Cursor | 구현 전 쓰기 차단 + **sessionStart** handoff |
+| `.claude/settings.json` → `scripts/claude_hook.py` | Claude Code | 구현 전 쓰기 차단(**PreToolUse**) |
+| `scripts/handoff_session_context.py` | Cursor·Claude Code SessionStart | handoff 요약 주입 |
+| `scripts/lib/` | 위 훅·CLI 공통 | `phase_gate.py`(판정), `gate_hook.py`(호스트 공통 PreToolUse 판정), `chat_handoff.py`(handoff), `python_exec.py`(Python 실행 명령 결정), `safe_path.py`(경로·심볼릭 링크 검사) |
+| `scripts/install_hooks.py`, `scripts/new_project.py` (+ `.sh`/`.cmd`/`.ps1` 래퍼) | 사람 (1회) | 훅 설치·병합 / 새 프로젝트 복사·병합 |
 | `.cursor/handoff.md` | 공통 (로컬 생성) | Phase 경계 continuation · gitignore |
 
 스킬 세트(워크플로 3 + 역할 6): `project-kickoff`, `delivery-phase`, `phase-gate`, `senior-architect`, `senior-pm`, `senior-design`, `senior-dev`, `senior-qa`, `senior-security`.  
@@ -43,7 +48,7 @@
 - **오케스트레이터 (부모):** `project-kickoff` / `delivery-phase` / `phase-gate`. 단계 매핑, spawn, 한눈 그림·선택 UI, 사람 선택 후 `gate.sh`. **본문(기획서·시각 스펙·코드·UTG)을 쓰지 않는다.**
 - **전문 에이전트 (자식):** 호스트 서브에이전트. 자체 컨텍스트. 오케스트레이터가 입력 패키지(관련 docs/plan 경로, 이전 산출물, 이번 In/Out)를 넘긴다. mutating `gate.sh` 금지. `gate.json` 직접 수정 금지.
 
-### 단계 → 띄울 에이전트 (순차)
+### 단계 → 띄울 에이전트 (순차, Verify만 병렬)
 
 | 단계 | 전문 에이전트 |
 |------|----------------|
@@ -51,11 +56,11 @@
 | K2 | 기획 → 설계 → (제품 UI면) 디자인 |
 | K3 | 기획(`docs/product.md`) → 설계(`docs/architecture.md` 등) |
 | K4 | 기획 → 설계 |
-| Explore | 설계 |
+| Explore | 설계 → 기획(설계 검수) |
 | Document | 문서 성격에 따라 설계 또는 기획 |
 | Plan | 기획 → (UI면) 디자인 |
 | Implement | 개발 (디자인 스펙 준수) |
-| Verify | QA → (코드 Phase) 보안 |
+| Verify | QA ∥ (코드 Phase) 보안 1차 병렬 → (Large) 이중·최종 재점검 · (Medium) 1회 |
 | Review | QA → 설계 → (마지막 Phase) 보안 |
 
 사용자 명시 호출이 있으면 그 에이전트만 띄운다.
@@ -80,7 +85,7 @@ flowchart LR
   Spawn --> Sec[보안]
   Des --> Spec[시각 스펙]
   Spec --> Dev
-  QA --> Sec
+  QA -. 병렬 .- Sec
 ```
 
 글 흐름: 사람 → 오케스트레이터(단계·게이트) → 해당 전문 에이전트 → 산출물 → 사람 승인
@@ -97,7 +102,7 @@ flowchart LR
 ## Boundaries
 
 - **In:** 에이전트 정의 파일, 워크플로 Skill의 spawn 의무, guide/workflow의 “한 Agent가 관점만 교체” 문구 교체, 기존 스킬 세 경로
-- **Out:** Marketplace 봇, 단계 이름 변경, `src/` 앱, 역할별 모델 강제, 게이트 상태 머신 의미 변경, 심볼릭 링크·설치 스크립트
+- **Out:** Marketplace 봇, 단계 이름 변경, `src/` 앱, 역할별 모델 강제, 게이트 상태 머신 의미 변경, 심볼릭 링크로 스킬 공유 (`install-hooks`·`new-project`는 훅 설치·복사만 하고 스킬 동기화는 하지 않음)
 - **채택:** 네이티브 서브에이전트 + 호스트별 실파일. Skill은 Quality bar, Agent는 격리.
 - **채택:** Isolation Pass를 spawn 불가 시의 공식 폴백 (사람 흐름은 같게).
 - **기각:** 역할 Skill만 바꿔 같은 세션이 본문을 쓰는 현재 방식 — 문제를 풀지 못함.

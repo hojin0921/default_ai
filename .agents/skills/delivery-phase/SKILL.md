@@ -168,7 +168,7 @@ flowchart TB
 - **재점검:** `senior-dev`가 보류 findings 수정 **후**. same scope. **`통과`까지** 반복. 수정 루프 **최대 2회** 후에도 보류면 사람 선택.
 - **최종 재점검:** **항상 마지막**. 2차 통과 또는 재점검 통과 **이후**. **`통과` 전** `approve-verify` / Human Verify **금지**.
 
-**Verify:** QA ∥ 보안 1차(병렬) → 보안 라운드 이어서(A 또는 B) → **최종 재점검 통과** → (마지막 Phase면 실행 가이드·역할 기여) → 직접 확인 가이드 → 선택 UI.  
+**Verify (출력 순서 기준):** QA ∥ 보안 1차(병렬) → 보안 라운드 이어서(A 또는 B) → **최종 재점검 통과** → (마지막 Phase면 실행 가이드·역할 기여) → 직접 확인 가이드 → 선택 UI. Medium은 QA ∥ 보안 **1회** → 직접 확인 가이드.  
 **Review (마지막 Phase):** QA → 설계 → **동일 이중·최종 재점검** (branch scope) → Human Verify.
 
 **보안 수정:** `senior-dev` — findings Location + Recommendation만. Verify 안에서 수정·재점검.
@@ -288,7 +288,7 @@ The primary `senior-*` skill’s **Quality bar** is mandatory. Generic adjective
 4. **Implement** — Launch **`senior-dev`** only. If UI Phase, dev must follow **`senior-design`** spec path from Plan.  
    If Stack is 미정/empty, **Stack pick first** (no app code). Then minimal changes in the **chosen** Frontend / Backend / Database only. Do not switch stack.  
    If the product is now runnable, put **실행 가이드** in the chat (준비 / 실행 / 접속) and fill `README.md` Setup + `docs/development.md` from evidence (no guessed commands). If there is nothing to run, say so in one line.
-5. **Verify** — Launch **`senior-qa`**. Then (Large) **이중·최종 재점검** (§ Security review; Small/Medium은 § Task size 횟수): 1차 → (통과→2차 | 보류→`senior-dev`→재점검) → **최종 재점검 통과** 필수.  
+5. **Verify** — Launch **`senior-qa`** ∥ (code Phase) **`senior-security` 1차** in **parallel**. Then (Large) **이중·최종 재점검** (§ Security review; Small/Medium은 § Task size 횟수): 1차 → (통과→2차 | 보류→`senior-dev`→재점검) → **최종 재점검 통과** 필수.  
    Only after the last required security round passes (Large: **최종 재점검 `통과`**; Small/Medium: § Task size): 직접 확인 가이드 → decision UI. Never `approve-verify` before that.
 
    If this is the **last** Delivery Phase (no later Phase in the Plan), put **실행 가이드** then **역할 기여** *before* 직접 확인 가이드.  
@@ -343,5 +343,5 @@ Report: what changed, and a **decision UI** for the next human choice when the g
 - Never edit `gate.json` directly.
 - After an explicit human chat choice, run the matching `./scripts/gate.sh` command; otherwise re-offer the menu (terminal CLI is equivalent).
 - **Per-step flags:** `explore_approved`, `document_approved`, `plan_body_approved`, `design_spec_approved` (if UI), `verify_approved`. See **Specialist gate map** above.
-- Code writes require `plan_approved`, step `implement|verify|review`, and for **implement**: `plan_body_approved` + (`design_spec_approved` if `phase_has_ui`).
-- `allow-commit` requires `verify_approved` when enabled.
+- Code writes require `plan_approved`, step `implement` or `verify` (before `approve-verify`), and for **implement**: `plan_body_approved` + (`design_spec_approved` if `phase_has_ui`). After `approve-verify`, code writes are **blocked** (verify·review·human_verify). To fix code: `advance implement` (resets `verify_approved`·`allow_commit`) → Verify again.
+- `allow-commit` requires `verify_approved` when enabled. While commit is not allowed, commit-creating git commands (`merge`·`pull`·`cherry-pick`·`revert`·`rebase`·`am` …) are blocked too (`.githooks/pre-merge-commit`).

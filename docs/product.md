@@ -6,7 +6,7 @@
 
 ## Problem / Users
 
-템플릿을 복사해 쓰는 개발자. 완료된 화면을 보고 “디자이너 에이전트가 한 거냐”, 범위를 보고 “기획 에이전트가 한 거냐”고 물으면, 지금은 **한 Agent가 역할 Skill만 바꿔** 전부 한 것이라서 **아니다**가 맞다. 파트마다 전문 에이전트가 그 일을 하기를 원한다.
+템플릿을 복사해 쓰는 개발자. (배경) 예전에는 완료된 화면을 보고 “디자이너 에이전트가 한 거냐”, 범위를 보고 “기획 에이전트가 한 거냐”고 물으면 **한 Agent가 역할 Skill만 바꿔** 전부 한 것이라서 **아니다**가 맞았다. 그래서 파트마다 전문 에이전트가 그 일을 하도록 바꿨다.
 
 ## Must-have
 
@@ -16,7 +16,7 @@
 - Cursor, Claude Code, Codex, Antigravity에서 **사람 경험은 같게** (한 창, 같은 단계, 같은 승인)
 - 킥오프 K1–K4, Delivery 6단계, `./scripts/gate.sh` + 채팅 선택(카드 또는 번호)은 **유지**
 - 화면이 있는 Phase는 Plan에서 **디자인 에이전트 필수**. gate enabled 시 Delivery 단계마다 `approve-explore` / `approve-document` / `approve-plan-body` / `approve-design-spec`(UI) / `approve-verify` 없이 advance·코드·커밋 훅 차단
-- 클론·폴더 복사만 하면 됨 (설치 스크립트·심볼릭 링크 없음)
+- 클론·폴더 복사 후 `install-hooks` 한 번 (훅 설치·병합). 새 프로젝트는 `new-project` 스크립트가 복사·병합·훅 설치까지. 스킬은 심볼릭 링크 없이 실파일
 - 기존과 같이 워크플로·역할 **Skill 9개**가 도구별 경로에 있다 (Quality bar 원본)
 
 ## Later
@@ -40,6 +40,7 @@ flowchart LR
   Spawn --> Des[디자인]
   Spawn --> Dev[개발]
   Spawn --> QA[QA]
+  Spawn --> Sec[보안]
   Des --> Spec[시각 스펙]
   Spec --> Dev
 ```
@@ -55,4 +56,4 @@ flowchart LR
 - 역할마다 다른 LLM 강제
 - 역할마다 다른 git 워크트리 강제
 - 게이트 상태 머신 의미 변경
-- 심볼릭 링크, 클론 후 설치 스크립트
+- 스킬 공유용 심볼릭 링크·스킬 생성 스크립트

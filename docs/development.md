@@ -21,6 +21,10 @@
 - Hooks: `.cursor/hooks.json` (Cursor gate + sessionStart), `.claude/settings.json` (Claude Code PreToolUse gate + SessionStart handoff) — `install-hooks`가 Python 경로 설정
 - Large 시: 채팅에서 승인 선택. 킥오프는 `approve-design` → `kickoff phase_plan` → `approve-plan` (`on`과 `approve-plan`을 한 번에 묶지 않음). 이후 `advance`. 검증 통과 후 커밋 잠금 해제는 채팅 1번(통과) 또는 gate CLI `allow-commit`. `git commit`은 사람이 직접.
 - **Windows Agent:** PowerShell/CMD에서는 `./scripts/gate.sh` 대신 `python scripts/_gate_cli.py <명령>` 사용.
+- **Python 선택:** `.sh` 래퍼는 `python3` → 없으면 `python`. Windows `.cmd`/`.ps1` 래퍼는 `py -3` 우선 → 없으면 `python`.
+- **install-hooks 사전 점검:** 다른 `core.hooksPath`·`.husky/`·`.pre-commit-config.yaml`이 있으면 멈춘다 (`--force`로 진행, 그 훅은 `.githooks`에서 직접 호출). 다른 저장소의 하위 폴더면 설치하지 않는다. `.cursor/hooks.json`·`.claude/settings.json`은 덮어쓰지 않고 우리 훅만 병합.
+- **new-project를 이미 파일이 있는 폴더에:** `.gitignore`는 없는 줄만 추가, `README.md`·`.vscode/settings.json`은 유지, `.claude/settings.json`·`.cursor/hooks.json`은 백업 후 유지(install-hooks가 우리 훅만 병합), 나머지 겹치는 파일은 `.template-backup-<시각>/`에 백업 후 덮어씀. 심볼릭 링크·폴더 밖 경로·같은 이름 폴더는 건드리지 않고 목록을 출력하며, git init·install-hooks·gate status 없이 종료 코드 1.
+- **gate on일 때 커밋·코드 잠금:** 커밋 미허용이면 `git commit`뿐 아니라 커밋을 만드는 git 명령(`merge`·`pull`·`cherry-pick`·`revert`·`rebase`·`am` 등)도 차단 (`.githooks/pre-merge-commit` 포함) (커밋을 만들지 않는 `--ff-only`·`--no-commit`·`--abort`는 허용). `approve-verify` 뒤에는 코드 쓰기 차단 (verify·review·human_verify) — 고치려면 `advance implement`(검증 승인·커밋 허용 초기화) → 수정 → Verify 다시.
 
 ## Setup
 

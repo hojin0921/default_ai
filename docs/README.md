@@ -4,15 +4,15 @@
 
 | 파일 | 역할 | 상태 |
 |------|------|------|
-| `product.md` | 사용자·문제·필수 기능·저니 | K3 반영 (단계별 전문 에이전트) |
-| `architecture.md` | 구조·데이터 흐름 | K3 목표 + Phase 1 Implement (에이전트 네 경로) |
-| `development.md` | 로컬 실행·기여 | TODO |
+| `product.md` | 사용자·문제·필수 기능·저니 | 현행 (단계별 전문 에이전트·설치 스크립트) |
+| `architecture.md` | 구조·데이터 흐름 | 현행 (에이전트 네 경로·게이트 훅·`scripts/lib`) |
+| `development.md` | 로컬 실행·기여 | 템플릿 설치·게이트 검증 (앱 Setup은 TODO) |
 | `testing.md` | 테스트 전략·명령 | TODO |
 | `security.md` | 보안 원칙(값 제외) | K3 반영 (secret 없음·에이전트 입력 패키지·훅 범위) |
 | `environment.md` | env 이름·설명 | TODO |
 | `deployment.md` | 배포·CI | TODO |
-| `decisions/` | 왜 그렇게 결정했는지 (ADR) | README만 |
-| `ai/agent-workflow.md` | **사람** — 킥오프·Phase 검수·프롬프트 | K3 매핑. `guide.md` §2-2 등 옛 문구는 Phase 2 |
+| `decisions/` | 왜 그렇게 결정했는지 (ADR) | ADR 001 (`001-kickoff-design-first.md`) |
+| `ai/agent-workflow.md` | **사람** — 킥오프·Phase 검수·프롬프트 | 현행 (`guide.md` §2-2와 같은 매핑) |
 
 축: Rules · Skills · Hooks · Docs · Plans · Tests · **Human Review**.  
 Skills = 워크플로 + **시니어 역할 Quality bar**. 실행은 단계별 **전문 에이전트**. 사람용 요약: `guide.md` §2-2.  

@@ -72,7 +72,7 @@ flowchart LR
   D["2 Document\n설계/기획"]
   P["3 Plan\n기획→UI면 디자인"]
   I["4 Implement\nStack pick→개발"]
-  V["5 Verify\nQA→보안"]
+  V["5 Verify\nQA ∥ 보안"]
   R["6 Review\nQA→설계"]
   H[Human Verify]
   E --> D --> P --> I --> V --> R --> H
@@ -131,7 +131,7 @@ flowchart TB
 | **A · 1차 보류** | 점검 → 수정 → 재점검 → 통과 → **최종 재점검** → 통과 |
 | **B · 1차 통과** | 점검 → **2차 점검** → 통과 → **최종 재점검** → 통과 |
 
-글 흐름: **QA** → **1차 보안** → (보류면 **수정·재점검** \| 통과면 **2차**) → **최종 재점검 통과** → **사람 직접 확인**
+글 흐름: **QA ∥ 1차 보안 (병렬)** → (보류면 **수정·재점검** \| 통과면 **2차**) → **최종 재점검 통과** → **사람 직접 확인**
 
 **마지막 Phase Review**에서도 **branch 전체** scope로 **동일 A/B + 최종 재점검** 후 Human Verify.
 
@@ -320,6 +320,8 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 - **`.gitignore.project` → `.gitignore`** 로 교체 (AI·gate 파일은 git 제외, `src/` · `docs/` 등만 커밋)  
 - **`.vscode/settings.json.project` → `.vscode/settings.json`** 로 교체 (Cursor 왼쪽 탐색기에서 AI 파일 숨김). 적용 후 **창 새로고침** (`Cmd+Shift+P` → `Developer: Reload Window`)  
 - `git init` → 훅 설치 → gate status 까지 자동 실행  
+- **이미 파일이 있는 폴더**면 병합: `.gitignore`는 없는 줄만 추가, `README.md`·`.vscode/settings.json`은 유지, `.claude/settings.json`·`.cursor/hooks.json`은 백업 후 유지(install-hooks가 우리 훅만 병합), 나머지 겹치는 파일은 `.template-backup-<시각>/`에 백업 후 덮어씀. 심볼릭 링크·폴더 밖 경로·같은 이름 폴더는 건드리지 않고 목록을 출력하며, git init·install-hooks·gate status 없이 종료 코드 1  
+- Python은 `python3` → `python` 순으로 찾는다 (Windows `.cmd`/`.ps1`은 `py -3` 우선)  
 
 ### 클론만 한 경우 (한 번)
 
@@ -339,6 +341,7 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 | 공통 (Python) | `python scripts/_gate_cli.py status` |
 
 `install-hooks`는 Git `core.hooksPath=.githooks` 설정과 Cursor 훅용 Python 명령(`python3` 또는 `python`)을 맞춘다.
+다른 `core.hooksPath`·`.husky/`·`.pre-commit-config.yaml`이 있으면 멈춘다 (`--force`로 진행). 다른 저장소의 하위 폴더에서는 설치하지 않는다. `.cursor/hooks.json`·`.claude/settings.json`은 기존 내용에 우리 훅을 병합한다.
 
 ### 수동 복사
 
@@ -389,7 +392,7 @@ git init
 - Large에서는 **채팅 선택**(버튼 또는 번호)으로 승인·단계 전진하는 것이 기본이다  
 - **Windows에서 Cursor Agent**가 gate를 돌릴 때는 `./scripts/gate.sh` 대신 `python scripts/_gate_cli.py <명령>` 을 쓴다 (PowerShell/CMD).
 
-스킬은 클론만 하면 붙는다 (설치 스크립트 없음).
+스킬은 클론만 하면 붙는다 (스킬용 설치·링크 없음. 게이트 훅은 `install-hooks` 한 번).
 
 | 도구 | 스킬 경로 |
 |------|-----------|
@@ -445,7 +448,7 @@ AI 응답에 `역할: 시니어 ○○`이 붙는 것이 정상이다. 각 역�
 | Document | 설계 또는 기획 |
 | Plan | 기획 → (UI면) 디자인 |
 | Implement | 개발 (디자인 스펙 준수) |
-| Verify | QA → (코드 Phase) 보안 |
+| Verify | QA ∥ (코드 Phase) 보안 1차 병렬 → (Large) 이중·최종 재점검 · (Medium) 1회 |
 | Review | QA → 설계 → (마지막 Phase) 보안 |
 
 상세 표·산출물: [`docs/ai/agent-workflow.md`](docs/ai/agent-workflow.md) 「역할 Skill」.  
@@ -590,10 +593,10 @@ AI는 먼저 §3-0 시작 가이드를 보여 준 뒤, **질문 하나씩** 한�
 | 2 | Document | 설계/기획 | `이해한 내용을 문서화해` | 그림+docs 확인 |
 | 3 | Plan | 기획 → (UI면) 디자인 | `이 기능을 어떻게 구현할지 계획해` | **한눈 그림**+파일 확인 후 **메뉴에서 선택** |
 | 4 | Implement | 개발 | (승인 후) 스택 미정이면 프론트→백→DB 번호 선택, 그다음 구현 | 실행 가능하면 **실행 가이드**로 켜 보기 |
-| 5 | Verify | QA → (코드) 보안 | `테스트·검증하고 보안도 점검해` | **보안 점검 시작/완료**·결과·**직접 확인 가이드** 후 **메뉴에서 선택** |
+| 5 | Verify | QA ∥ (코드) 보안 1차 병렬 → (Large) 이중·최종 재점검 · (Medium) 1회 | `테스트·검증하고 보안도 점검해` | **보안 점검 시작/완료**·결과·**직접 확인 가이드** 후 **메뉴에서 선택** |
 | 6 | Review | QA+설계 → (마지막) 보안 | `다시 리뷰해` | 검수·(마지막 Phase) **전체 보안** 확인 후 **메뉴에서** 선택 |
 
-마지막 Phase면 Verify 채팅 순서는 **실행 가이드** → **역할 기여** → **보안 점검 시작** → **보안 점검 완료·결과** → **직접 확인 가이드**.
+Verify 채팅 순서: **QA ∥ 보안 점검 시작** → **보안 점검 완료·결과** (Large는 **최종 재점검 통과**까지) → (마지막 Phase면 **실행 가이드** → **역할 기여**) → **직접 확인 가이드** → 메뉴.
 
 **보안 점검 알림:** 매 **차수**(1차 / 2차 / 재점검 / 최종 재점검)마다 **`## 보안 점검 시작`** → **`## 보안 점검 완료`**. 보류 시 **`## 보안 수정 시작`** 후 재점검.
 
@@ -617,8 +620,10 @@ AI는 먼저 §3-0 시작 가이드를 보여 준 뒤, **질문 하나씩** 한�
 | Document | 설계/기획 | `approve-document` → `advance plan` |
 | Plan | 기획 → (UI) 디자인 | `approve-plan-body` → (UI) `approve-design-spec` → `advance implement` |
 | Implement | 개발 | (Stack pick) → `advance verify` |
-| Verify | QA → (코드) 보안 | `approve-verify` → (통과 시) `allow-commit` → `advance review` |
+| Verify | QA ∥ (코드) 보안 1차 병렬 → (Large) 이중·최종 재점검 · (Medium) 1회 | `approve-verify` → (통과 시) `allow-commit` → `advance review` |
 | Review | QA→설계 → (마지막) 보안 | Human Verify → `next-phase` (커밋 잠금 다시 걸림 · 커밋은 그 전에) |
+
+`approve-verify` 뒤에는 코드 쓰기가 막힌다 (verify·review·human_verify). 고치려면 `advance implement`(검증 승인·커밋 허용 초기화) → 수정 → Verify 다시.
 
 AI Skill: `delivery-phase` (+ 단계별 `senior-*`).
 
@@ -851,6 +856,12 @@ Phase 2 Verify에서 로그인이 실패해.
 | 전체 설계 합의 | `./scripts/gate.sh approve-design` |
 | Phase Plan 단계로 | `./scripts/gate.sh kickoff phase_plan` |
 | 전체 Plan 승인 | `./scripts/gate.sh approve-plan` |
+| Explore 승인 | `./scripts/gate.sh approve-explore` |
+| Document 승인 | `./scripts/gate.sh approve-document` |
+| 상세 Plan 승인 | `./scripts/gate.sh approve-plan-body` |
+| 이 Phase에 UI 있음/없음 | `./scripts/gate.sh phase-ui true\|false` |
+| 디자인 스펙 승인 (UI Phase · `phase-ui true` 후) | `./scripts/gate.sh approve-design-spec` |
+| Verify 승인 (step `verify`에서만) | `./scripts/gate.sh approve-verify` |
 | 단계 설정 | `./scripts/gate.sh advance explore\|document\|plan\|implement\|verify\|review\|human_verify` |
 | 커밋 잠금 해제 (채팅 메뉴에는 없음. 1번 통과 시 대행되거나 여기서 직접) | `./scripts/gate.sh allow-commit` |
 | 커밋 다시 잠금 | `./scripts/gate.sh deny-commit` |
@@ -862,7 +873,8 @@ Phase 2 Verify에서 로그인이 실패해.
 게이트가 켜져 있으면 (`enabled: true`):
 
 - Plan 미승인 또는 Implement 전 단계 → `src/` 등 코드 쓰기 차단  
-- `allow_commit: false` → `git commit` 차단  
+- `allow_commit: false` → `git commit` 차단. 커밋을 만드는 git 명령(`merge`·`pull`·`cherry-pick`·`revert`·`rebase`·`am` 등)도 함께 차단 (`.githooks/pre-merge-commit`) (커밋을 만들지 않는 `--ff-only`·`--no-commit`·`--abort`는 허용)  
+- `approve-verify` 뒤 → 코드 쓰기 차단. 고치려면 `advance implement` 후 Verify 다시  
 - AI가 `gate.json`을 **직접** 쓰는 것 차단 (`gate.sh` 대행은 사람 선택 후 허용)
 
 ---
@@ -886,6 +898,8 @@ Phase 2 Verify에서 로그인이 실패해.
 ## 6. 중간 크기 (Medium)
 
 Explore → 짧은 Plan → Implement → Verify.  
+Verify는 `senior-qa` ∥ `senior-security` **병렬**, 보안 **1회** (보류면 수정 → 재점검 1회).  
+사람 승인은 **Plan 1회 + 결과 확인 1회**.  
 긴 Phase 분할·게이트는 필수가 아니다. 필요할 때만 `on` 한다.  
 단계마다 역할을 바꾸거나, §2-3처럼 한 역할만 명시해도 된다.  
 구현 전 Stack이 미정으면 프론트 → 백엔드 → DB를 하나씩 고른다.

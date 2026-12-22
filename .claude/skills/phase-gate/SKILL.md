@@ -130,7 +130,7 @@ AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디�
 **After Implement (optional advance to Verify)**
 
 When Implement work is done and human agrees to verify:  
-→ `./scripts/gate.sh advance verify` then launch **senior-qa**
+→ `./scripts/gate.sh advance verify` then launch **senior-qa** ∥ (code Phase) **senior-security** 1차 (parallel)
 
 **After Verify (and human user test)**
 
@@ -147,7 +147,9 @@ Do **not** put 커밋 / `git commit` / `allow-commit` in option labels. Humans c
    — same/next message may include what’s wrong / how to fix  
 3. 지금은 보류할게요  
 
-With the gate enabled, `approve-verify` works only at step `verify`, and `advance review` only from Verify. There is no Verify → next-phase shortcut (Review is required).
+With the gate enabled, `approve-verify` works only at step `verify`, and `advance review` only from Verify. There is no Verify → next-phase shortcut (Review is required).  
+After `approve-verify`, code writes are blocked (verify·review·human_verify). To change code: `./scripts/gate.sh advance implement` (clears `verify_approved` / `allow_commit`) → fix → Verify + `approve-verify` again.  
+While commit is not allowed, commit-creating git commands (`merge` / `pull` / `cherry-pick` / `revert` / `rebase` / `am` …) are blocked as well (hook + `.githooks/pre-merge-commit`); non-committing forms (`--ff-only`, `--no-commit`, `--abort`) stay allowed.
 
 **After Review (Human Verify)**
 

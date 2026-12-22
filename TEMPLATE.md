@@ -34,7 +34,7 @@ Plugins에 해당하는 것: **이 레포 전체를 템플릿으로 복사**하�
 K1 질문 → K2 전체 설계 합의 → K3 docs → K4 Phase Plan
   → Human Review (채팅 선택 → gate approve-plan)
   → Phase N: Explore → Document → Plan (+ UI면 senior-design) → (채팅 승인 + approve-design-spec if UI)
-             → Implement (senior-dev) → Verify (senior-qa → senior-security) → Review
+             → Implement (senior-dev) → Verify (senior-qa ∥ senior-security 1차 병렬 → 이중·최종 재점검) → Review
              → (마지막 Phase Review: senior-security branch 전체) → Human Verify
   → 다음 Phase …
 ```
@@ -49,22 +49,29 @@ Phase 0 = bootstrap (제품 없이 docs만). 제품 설명이면 킥오프 K1부
 ├── TEMPLATE.md
 ├── README.md
 ├── .env.example / .gitignore / .cursorignore
+├── .gitignore.project   # new-project가 새 프로젝트의 .gitignore로 사용
+├── .vscode/settings.json, settings.json.project   # .project → 새 프로젝트의 settings.json
+├── .project-skeleton/   # new-project가 쓰는 빈 README·docs 골격
 ├── .cursor/
 │   ├── rules/
 │   ├── skills/          # Cursor. 동일 내용: .claude/skills/ , .agents/skills/
 │   ├── agents/          # 전문 에이전트. Claude: .claude/agents/ , Antigravity: .agents/agents/ , Codex: .codex/agents/
-│   ├── hooks.json + hooks/   # gate-check, protect-gate (Cursor)
-│   ├── gate.json
+│   ├── hooks.json + hooks/   # gate-check, protect-gate, session_start.py (Cursor)
+│   ├── gate.json        # 로컬 상태 (git 추적 안 함, .gitignore)
 │   └── plans/_template.md, _design-template.md
+├── .claude/settings.json  # Claude Code PreToolUse(게이트) + SessionStart(handoff)
 ├── .claude/skills/      # Claude Code
 ├── .claude/agents/
 ├── .agents/skills/      # Codex · Antigravity
 ├── .agents/agents/      # Antigravity
 ├── .codex/agents/       # Codex TOML
-├── .githooks/pre-commit
-├── scripts/gate.sh, gate.cmd, gate.ps1, install-hooks.sh, install-hooks.cmd,
-│   install_hooks.py, new-project.sh, new-project.cmd, new_project.py,
-│   phase-gate-check.sh, cursor_hook.py, _gate_cli.py
+├── .githooks/pre-commit, pre-merge-commit
+├── scripts/gate.sh, gate.cmd, gate.ps1, _gate_cli.py,
+│   install-hooks.sh, install-hooks.cmd, install-hooks.ps1, install_hooks.py,
+│   new-project.sh, new-project.cmd, new-project.ps1, new_project.py,
+│   phase-gate-check.sh, _phase_gate_check.py, cursor_hook.py, claude_hook.py,
+│   handoff_session_context.py, _verify_phase_gate.py (게이트 자체 검증)
+├── scripts/lib/         # phase_gate.py, gate_hook.py, chat_handoff.py, python_exec.py, safe_path.py
 ├── docs/ ... + docs/ai/agent-workflow.md
 └── src/.gitkeep
 ```

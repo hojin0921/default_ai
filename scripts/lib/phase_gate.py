@@ -730,7 +730,7 @@ def code_write_block_hint(gate: dict[str, Any]) -> str:
         return "Whole Phase Plan not approved (approve-plan)."
     step = gate.get("step")
     if step not in ("implement", "verify", "review"):
-        return f"step={step}; code only in implement|verify|review."
+        return f"step={step}; code only in implement, or verify before approve-verify."
     if step == "implement" and not gate.get("plan_body_approved"):
         return "plan_body_approved=false; senior-pm Plan + approve-plan-body first."
     if gate.get("verify_approved"):

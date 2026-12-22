@@ -74,7 +74,7 @@ Fail: "보안 확인했습니다" with no table, vague "취약할 수 있음", i
 
 ## Outputs
 
-- **`## 보안 점검 중`** — **차수** (`1차` | `2차` | `재점검` | `최종 재점검`) + scope after `역할: 시니어 보안`
+- **`## 보안 점검 시작`** — **차수** (`1차` | `2차` | `재점검` | `최종 재점검`) + scope after `역할: 시니어 보안`
 - **`## 보안 점검 완료`** — same **차수** + findings table + verdict
 - **Scope note** — which diff was reviewed (Phase paths or branch-wide)
 - **Open risks** — Medium/Low accepted for this Phase, or explicit gaps ("auth not implemented yet — tracked in Phase 3")
@@ -99,7 +99,7 @@ Synthesize its output into **your** Quality bar table and verdict. You remain `�
 
 ## Do / Don't
 
-- Do: start with `역할: 시니어 보안`, then **`## 보안 점검 중`** (scope: Phase N · Phase diff | branch 전체)
+- Do: start with `역할: 시니어 보안`, then **`## 보안 점검 시작`** (scope: Phase N · Phase diff | branch 전체)
 - Do: end with **`## 보안 점검 완료`** then the findings table and verdict — 사용자가 “지금 점검 중/끝”을 구분할 수 있게
 - Do: meet **Quality bar** / **Self-check** before returning to the orchestrator
 - Do: recommend **보류** when Critical/High findings are open (orchestrator decides Verify menu)
