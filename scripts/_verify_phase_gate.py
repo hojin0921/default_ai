@@ -24,6 +24,7 @@ from lib.phase_gate import (  # noqa: E402
     find_repo_root,
     gate_path,
     gate_source_warning,
+    is_code_path,
     is_gate_file,
     is_gate_infra_path,
     load_gate,
@@ -848,6 +849,7 @@ def _run_mirror_tests(root: Path) -> None:
     _run_claude_cwd_tests(root)
     _run_dir_write_tests(root)
     _run_blanket_tests(root)
+    _run_code_prefix_tests(root)
     _run_hook_timing_tests(root)
 
 
@@ -1400,6 +1402,30 @@ def _run_dir_write_tests(root: Path) -> None:
     print("PASS claude hook: dir-copy/link/archive/find/$VAR bypasses denied; normal use allowed")
     shutil.rmtree(home, ignore_errors=True)
     shutil.rmtree(src, ignore_errors=True)
+
+
+def _run_code_prefix_tests(root: Path) -> None:
+    """Go (cmd/ internal/ pkg/), mobile (ios/ android/) and CI (.github/workflows/) count as code."""
+    for path in (
+        "cmd/x/main.go", "internal/a.go", "pkg/b.go", "ios/App/AppDelegate.swift",
+        "android/app/Main.kt", ".github/workflows/ci.yml", "cmd", "internal",
+        ".claude/worktrees/w1/internal/a.go",
+    ):
+        assert is_code_path(path, root), path
+    for path in (
+        "cmdx/a.go", "docs/internal/a.md", ".github/ISSUE_TEMPLATE/bug.md",
+        ".github/dependabot.yml", "iosx/a", "README.md",
+    ):
+        assert not is_code_path(path, root), path
+    for cmd, path in (
+        ("cat > cmd/x/main.go <<EOF", "cmd/x/main.go"),
+        ("cp /tmp/ci.yml .github/workflows/ci.yml", ".github/workflows/ci.yml"),
+        ("echo x > android/app/Main.kt", "android/app/Main.kt"),
+    ):
+        assert shell_writes_code(cmd, root) == path, cmd
+    for cmd in ("cat internal/a.go", "grep -r x ios", "cp pkg/b.go /tmp/b.go"):
+        assert shell_writes_code(cmd, root) is None, cmd
+    print("PASS code prefixes (cmd/ internal/ pkg/ ios/ android/ .github/workflows/)")
 
 
 def _run_blanket_tests(root: Path) -> None:

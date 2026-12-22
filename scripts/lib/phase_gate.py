@@ -51,6 +51,13 @@ CODE_PREFIXES = (
     "tests/",
     "test/",
     "__tests__/",
+    # Go layout, mobile apps, CI workflows
+    "cmd/",
+    "internal/",
+    "pkg/",
+    "ios/",
+    "android/",
+    ".github/workflows/",
 )
 
 GATE_REL = ".cursor/gate.json"
