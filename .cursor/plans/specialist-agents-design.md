@@ -1,5 +1,7 @@
 # Design: 단계별 전문 에이전트
 
+> **이후 변경:** 이 플랜 작성 뒤 `senior-security`(시니어 보안)가 추가되어 현재 전문 에이전트는 **여섯**이다. 본문의 "다섯"은 작성 당시 기록이다. 현재 역할·호출 시점은 `.claude/skills/delivery-phase/SKILL.md`를 따른다.
+
 <!-- 킥오프 K2 산출물. K1 질문 이후에만 작성. 합의 후 내용은 docs/(product.md, architecture.md)로 옮긴다. -->
 
 ## Problem / Users
