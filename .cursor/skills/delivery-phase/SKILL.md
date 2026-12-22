@@ -49,12 +49,12 @@ You are the **orchestrator**. Do **not** write specialist artifacts yourself (Sm
 | 2 Document | `senior-architect` or `senior-pm` (doc type) | matching skill |
 | 3 Plan | `senior-pm` then, if UI, `senior-design` | `senior-pm`, `senior-design` |
 | 4 Implement | `senior-dev` | `senior-dev` (사람 고른 Stack + design spec if UI) |
-| 5 Verify | `senior-qa` then (code Phase) `senior-security` | `senior-qa`, `senior-security` |
+| 5 Verify | `senior-qa` ∥ (code Phase) `senior-security` 1차 **병렬** | `senior-qa`, `senior-security` |
 | 6 Review | `senior-qa` then `senior-architect` then (last Phase) `senior-security` | all |
 
 ### Specialist launch (required)
 
-1. Pick agent(s) from the Role map (or user override). Several → **sequential**.
+1. Pick agent(s) from the Role map (or user override). Several → **sequential** (예외: Verify의 `senior-qa`와 `senior-security` 1차는 **병렬**).
 2. Launch with the host adapter:
    - **Cursor:** custom subagent / Task `subagent_type` = agent `name` (`.cursor/agents/<name>.md`)
    - **Claude Code:** `.claude/agents/<name>.md`
@@ -142,7 +142,7 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-  Q[senior-qa 완료] --> R1[1차 점검]
+  Q[senior-qa ∥ 1차 점검 · 병렬] --> R1[1차 점검 결과]
   R1 --> V1{1차 verdict}
   V1 -->|보류| FIX[senior-dev 보안 수정]
   FIX --> RR[재점검]
@@ -163,12 +163,12 @@ flowchart TB
 | **A · 1차 보류** | 점검 → (보류) 수정 → 재점검 → 통과 → **최종 재점검** → 통과 |
 | **B · 1차 통과** | 점검 → **2차 점검** → 통과 → **최종 재점검** → 통과 |
 
-- **1차 점검:** always first `senior-security` scan.
+- **1차 점검:** always first `senior-security` scan. `senior-qa`와 **병렬**로 띄운다. QA fix-forward로 코드가 바뀌면 그다음 차수(2차 또는 재점검)와 최종 재점검은 **바뀐 diff**를 본다.
 - **2차 점검:** **1차 `통과`일 때만**. same scope. 1차 `보류`면 2차 **건너뛰고** 수정 → 재점검.
 - **재점검:** `senior-dev`가 보류 findings 수정 **후**. same scope. **`통과`까지** 반복. 수정 루프 **최대 2회** 후에도 보류면 사람 선택.
 - **최종 재점검:** **항상 마지막**. 2차 통과 또는 재점검 통과 **이후**. **`통과` 전** `approve-verify` / Human Verify **금지**.
 
-**Verify:** QA → 보안 라운드(A 또는 B) → **최종 재점검 통과** → (마지막 Phase면 실행 가이드·역할 기여) → 직접 확인 가이드 → 선택 UI.  
+**Verify:** QA ∥ 보안 1차(병렬) → 보안 라운드 이어서(A 또는 B) → **최종 재점검 통과** → (마지막 Phase면 실행 가이드·역할 기여) → 직접 확인 가이드 → 선택 UI.  
 **Review (마지막 Phase):** QA → 설계 → **동일 이중·최종 재점검** (branch scope) → Human Verify.
 
 **보안 수정:** `senior-dev` — findings Location + Recommendation만. Verify 안에서 수정·재점검.
@@ -207,7 +207,7 @@ flowchart TB
 | 2 Document | `senior-architect` or `senior-pm` | `approve-document` | `plan` |
 | 3 Plan | `senior-pm` → (UI) `senior-design` | `approve-plan-body` → (UI) `approve-design-spec` | `implement` |
 | 4 Implement | `senior-dev` | (Stack pick if needed) | `verify` |
-| 5 Verify | `senior-qa` → (code Phase) `senior-security` | `approve-verify` | `review` |
+| 5 Verify | `senior-qa` ∥ (code Phase) `senior-security` 1차 병렬 | `approve-verify` | `review` |
 | 6 Review | `senior-qa` → `senior-architect` → (last Phase) `senior-security` | Human Verify 메뉴 | `next-phase` / done |
 
 **통과(Verify):** `approve-verify` → `allow-commit` (순서). `verify_approved` 없으면 커밋 훅 차단.

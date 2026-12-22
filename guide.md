@@ -96,7 +96,7 @@ flowchart TB
 | 2 | Document | 설계/기획 | docs 확인 |
 | 3 | Plan | 기획 → (UI) 디자인 | Plan 승인 |
 | 4 | Implement | 개발 (Stack pick 후) | 실행 가이드로 켜 보기 |
-| 5 | Verify | QA → 보안 (§0-3) | 보안 결과·직접 확인 후 선택 |
+| 5 | Verify | QA ∥ 보안 1차 병렬 (§0-3) | 보안 결과·직접 확인 후 선택 |
 | 6 | Review | QA → 설계 → (마지막) 보안 | 검수 후 선택 |
 
 ---
@@ -110,7 +110,7 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-  QA[senior-qa 완료] --> R1[1차 점검]
+  QA[senior-qa ∥ 1차 점검 · 병렬] --> R1[1차 점검 결과]
   R1 --> V1{1차 verdict}
   V1 -->|보류 A| FIX[senior-dev 수정]
   FIX --> RR[재점검]

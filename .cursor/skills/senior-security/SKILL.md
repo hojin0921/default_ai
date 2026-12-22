@@ -11,7 +11,7 @@ description: >-
 
 ## When
 
-- Delivery **Verify** — after `senior-qa`, when this Phase changed app code or config (not docs-only)
+- Delivery **Verify** — in parallel with `senior-qa` (first round), when this Phase changed app code or config (not docs-only)
 - Delivery **Review** on the **last** Phase — branch-wide scan before Human Verify
 - User asks for security review, threat check, or names this role (e.g. "시니어 보안으로만")
 - If the user explicitly names this role, follow **only** this skill for that turn unless they asked for a sequence
