@@ -9,8 +9,10 @@
 
 # Generated per-project chat handoff (gate next-phase / handoff)
 # .cursor/handoff.md
-# .env.local
-# .env.*.local
+
+# Local secret env files
+.env.local
+.env.*.local
 
 # Local workspace UI (copy from .vscode/settings.json.project)
 # .vscode/settings.json
