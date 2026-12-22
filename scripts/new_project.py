@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 from lib.python_exec import resolve_python_argv  # noqa: E402
 
-EXCLUDE_NAMES = frozenset({".git", "guide.md", ".project-skeleton"})
+EXCLUDE_NAMES = frozenset({".git", ".project-skeleton"})
 # Blank docs for a new project (template's own docs/ describe the template itself).
 SKELETON_DIR = ".project-skeleton"
 # Template's own working state: never carry into a new product.
@@ -226,7 +226,7 @@ def main(argv: list[str]) -> int:
 
 다음:
   1. Cursor(또는 사용 도구)에서 위 폴더를 연다
-  2. 사용법은 템플릿 guide.md — {ROOT / "guide.md"}
+  2. 사용법은 새 폴더의 guide.md — {dest / "guide.md"} (.gitignore 로 로컬 유지)
   3. Large 새 제품이면 Agent 채팅에서 킥오프(K1)부터. gate 켜기: {gate_hint}
   4. git push 전 확인: AI 파일(.cursor/, AGENTS.md 등)은 .gitignore 로 제외됨. src/ · docs/ 만 커밋
 """

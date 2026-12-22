@@ -194,7 +194,7 @@ flowchart LR
 
 **공통 흐름**
 
-1. Verify **3번(다음 Phase)** → `next-phase`
+1. Review 후 메뉴(§4-2 ⑧) **1번(다음 Phase)** → `next-phase` (커밋은 그 전에)
 2. 채팅 **## 새 Chat handoff** 확인 (Start prompt + 도구별 안내)
 3. 위 표대로 **새 세션** → Explore 시작
 4. 같은 채팅 이어가기: Start prompt만 붙여넣기 (토큰 계속 쌓임)
@@ -316,7 +316,7 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 
 - **부모 폴더** (예: `~/Desktop` · `%USERPROFILE%\Desktop`)와 **새 프로젝트 이름**을 물어본다  
 - **폴더가 없으면 생성**, **있으면 그 안에** 템플릿 복사 (이전 실패로 일부만 있어도 재실행 가능)  
-- `.git` · `guide.md` · `.cursor/gate.json`(템플릿 개발 상태) 제외하고 복사  
+- `.git` · `.cursor/gate.json`(템플릿 개발 상태) 제외하고 복사 (`guide.md`는 복사, `.gitignore`로 로컬 유지)  
 - **`.gitignore.project` → `.gitignore`** 로 교체 (AI·gate 파일은 git 제외, `src/` · `docs/` 등만 커밋)  
 - **`.vscode/settings.json.project` → `.vscode/settings.json`** 로 교체 (Cursor 왼쪽 탐색기에서 AI 파일 숨김). 적용 후 **창 새로고침** (`Cmd+Shift+P` → `Developer: Reload Window`)  
 - `git init` → 훅 설치 → gate status 까지 자동 실행  
@@ -342,13 +342,12 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 
 ### 수동 복사
 
-Finder·탐색기·zip으로 폴더를 통째로 복사하면 `guide.md`도 **따라간다.**  
-새 프로젝트에는 `guide.md`를 넣지 않는다. 사용법은 **원본 템플릿**의 `guide.md`를 연다.
+`guide.md`는 새 프로젝트에도 복사한다. `.gitignore.project`(→ `.gitignore`)가 git에서 제외하므로 로컬에만 남는다.
 
 **macOS / Linux (rsync 있을 때)**
 
 ```bash
-rsync -a --exclude='.git' --exclude='guide.md' --exclude='.cursor/gate.json' \
+rsync -a --exclude='.git' --exclude='.cursor/gate.json' \
   /path/to/default_ai/ /path/to/my-new-project/
 cd /path/to/my-new-project
 cp .gitignore.project .gitignore   # AI 파일(.cursor/, AGENTS.md 등) git 제외
@@ -361,7 +360,7 @@ git init
 **Windows (탐색기 또는 PowerShell)**
 
 1. 템플릿 폴더 내용을 새 폴더에 복사한다.  
-2. **제외:** `.git` 폴더 · `guide.md` · `.cursor/gate.json`  
+2. **제외:** `.git` 폴더 · `.cursor/gate.json`  
 3. 새 폴더에서 `.gitignore.project` → `.gitignore`, `.vscode/settings.json.project` → `.vscode/settings.json` 복사  
 4. 새 폴더에서:
 
@@ -373,8 +372,6 @@ git init
 .\scripts\install-hooks.ps1
 .\scripts\gate.cmd status
 ```
-
-이미 통째로 복사했다면 새 폴더에서 `guide.md`를 삭제하면 된다.
 
 이미 `.git`이 포함된 채로 복사했다면:
 
@@ -620,8 +617,8 @@ AI는 먼저 §3-0 시작 가이드를 보여 준 뒤, **질문 하나씩** 한�
 | Document | 설계/기획 | `approve-document` → `advance plan` |
 | Plan | 기획 → (UI) 디자인 | `approve-plan-body` → (UI) `approve-design-spec` → `advance implement` |
 | Implement | 개발 | (Stack pick) → `advance verify` |
-| Verify | QA → (코드) 보안 | `approve-verify` → (통과 시) `allow-commit` |
-| Review | QA→설계 → (마지막) 보안 | Human Verify → `next-phase` |
+| Verify | QA → (코드) 보안 | `approve-verify` → (통과 시) `allow-commit` → `advance review` |
+| Review | QA→설계 → (마지막) 보안 | Human Verify → `next-phase` (커밋 잠금 다시 걸림 · 커밋은 그 전에) |
 
 AI Skill: `delivery-phase` (+ 단계별 `senior-*`).
 
@@ -708,7 +705,7 @@ K1(질문 라운드)에서는 프론트·백·DB를 묻지 않는다.
 전진 채널: **채팅에서 명시 선택 → AI가 `./scripts/gate.sh` 실행**, 또는 사람이 같은 명령을 터미널에서 실행.
 
 정확히는 `.git/phase-gate.json`(미러)이 원본이고 `.cursor/gate.json`은 보기용 사본이다(git 추적 안 함). 둘 다 `gate.sh`만 쓴다. 그래서 `git stash`·`checkout`·`reset`이나 `.cursor` 삭제로는 게이트가 꺼지지 않고, 미러가 깨지면 모두 잠긴 상태(fail-closed)가 되며 `gate.sh` 상태 변경 명령 하나로 복구된다. 게이트가 켜져 있으면 게이트 도구(`.githooks/`, `.git/hooks/`, `.git/config`와 `git config` 쓰기, `.cursor/hooks/`, `.cursor/hooks.json`, `.claude/settings.json`·`.claude/settings.local.json`, `~/.claude/settings.json`, `scripts/` 아래 전부(새 파일·폴더 포함)) 수정도 막히므로, 도구를 고칠 때는 먼저 `gate.sh off`.  
-남은 위험(best-effort): 이 훅은 best-effort 셸 해석이며 같은 사용자 권한의 의도적 우회를 완전히 막지 못한다. 상대 경로는 이제 저장소 루트·훅 payload `cwd`·`cd`/`pushd`/`Set-Location` 대상 전부에서 판정하므로 `cd .git; rm phase-*` → `cd .cursor; rm g*` 같은 2단계 삭제와 `cd .claude && echo > settings.local.json`은 막힌다(`cd "$X"`·`cd -`처럼 위치를 모르면 게이트 on일 때 보호 파일 이름과 겹치는 경로를 보수적으로 차단). 같은 명령 안의 우회도 판정한다: 폴더 내용 복사(`cd .git && cp -R /tmp/f/. .`, `rsync -a /tmp/f/ .`, `ditto`, `cp -t`)는 대상 폴더 자체를, 링크(`ln -s scripts s`, 하드링크, `cp -s/-l`)는 링크 원본을, 압축 해제(`tar -x`·`bsdtar`·`unzip`·`cpio -i/-p`)는 `-C`/`-d`/`-D` 폴더(없으면 현재 폴더)를, `find … -delete/-exec/-execdir/-ok`는 검색 루트를 쓰기 대상으로 본다. 저장소 루트 자체는 대상에서 빼고, 대신 복사 원본 폴더의 최상위 이름을 검사한다(원본을 읽을 수 없거나 압축 해제·`find .`처럼 이름을 모르면 게이트 on일 때 차단). 홈 외 `$VAR`·`${VAR}`·백틱 경로는 게이트 on일 때 변수 뒤 부분이 보호 경로 이름과 겹치면 차단한다(`D=scripts; echo > $D/lib/gate_hook.py`, 변수만인 `rm -rf $D`도 차단). 게이트 on에서는 다음 구문 자체를 차단한다(정밀 해석 없이 포괄 차단): 작은따옴표 밖 `$(…)`·`<(…)`·`>(…)`·백틱이 쓰기 명령(cp·mv·rm·ln·install·rsync·ditto·tar·unzip·cpio·tee·dd·truncate·touch·mkdir·chmod·`sed -i`·`perl -i`·`>`/`>>` 등)과 한 명령에 있을 때(`bash -c`·`eval` 안이면 작은따옴표도 무시), 저장소 루트로 들어가는 폴더 내용 복사(`cp -R src/. .`, `rsync src/ .`)가 같은 명령의 다른 쓰기와 함께 있을 때(원본 채우기·`ln -sfn` TOCTOU), `find … -exec/-execdir/-ok/-okdir`와 `xargs`·`parallel`이 쓰기 명령·셸·인터프리터·`sed|perl -i`를 실행할 때, `tar`/`bsdtar`/`gtar`의 `-P`·`-s`·`--absolute-names`·`--transform`·`--xform`, `unzip -:`/`-^`, `--no-absolute-filenames` 없는 `cpio -i/-p`, 그리고 대상이 루트나 보호 폴더인 `rsync --files-from`·`--include-from`·`-R`/`--relative`. 이 때문에 게이트 on에서는 `echo x > $(mktemp)`, `find src -exec rm {} +`, `ls | xargs rm`, `mkdir -p b && cd b && cp -R ../t/. .`, `tar -xpsf …`도 막힌다(읽기용 `echo $(date)`, `git log --since=$(date +%F)`, `find … -exec grep`, `xargs grep`, `tar -tf`는 허용). 게이트 off에는 이 규칙들이 적용되지 않는다. 그래도 탐지하지 못하는 것: 알 수 없는 디렉터리나 변수 뒤에서 보호 파일과 이름이 겹치지 않는 새 파일 생성(`echo > $OUT/app.py`는 허용), 변수로 만든 앱 코드 경로(`D=src; echo > $D/a.ts`는 코드 게이트를 못 봄), 별도 명령 사이 TOCTOU(한 Bash 호출에서 백그라운드 작업 `sleep 5 && cp /tmp/p/* /tmp/empty/ &`를 띄우고 다음 호출에서 `cp -R /tmp/empty/. .` — 판정 시점에는 원본이 비어 있음), `tar -cf`·`7z`·`git apply`/`patch`가 쓰는 파일, PATH 앞의 가짜 `python3`, 난독화한 인라인 코드·스크립트 파일을 거친 쓰기. 게이트 off일 때(Low): `cd "$X"`·`cd -`처럼 위치를 모르는 `cd` 뒤의 게이트 파일 삭제(`cd "$X" && rm phase-*`)와 저장소 루트에서의 압축 해제·`find . -delete`, `$(…)`로 만든 경로(`cp x $(echo .git)/phase-*`), `find … -exec rm -rf .git`처럼 `-exec` 인자로만 나오는 경로는 게이트 파일 보호 판정에서 빠진다. Cursor 훅(Low): 워치독 시간 초과와 정상 응답이 겹치면 JSON이 두 번 출력될 수 있다(Cursor가 어떤 쪽을 읽을지 보장 없음). Claude Code PreToolUse 훅(Bash·PowerShell·Monitor·Write·Edit·MultiEdit·NotebookEdit)도 같은 판정을 쓰며, 훅 오류 시 항상 차단한다(게이트 off여도). 훅은 7초 안에 답하지 못하면 스스로 차단한다(Claude: 종료 코드 2, Cursor: deny; POSIX는 SIGALRM 백업). Claude Code 쪽 남은 위험: MCP 쓰기 도구(`mcp__*`)는 검사하지 않음, 사람이 `/hooks`·`/config`나 직접 편집으로 `disableAllHooks`를 켜면 꺼짐(`install-hooks`가 `.claude/settings*.json`에서 발견하면 경고), `install-hooks` 뒤 새 세션 전까지 미적용, PowerShell 문법은 best-effort.
+남은 위험(best-effort): 이 훅은 best-effort 셸 해석이며 같은 사용자 권한의 의도적 우회를 완전히 막지 못한다. 상대 경로는 이제 저장소 루트·훅 payload `cwd`·`cd`/`pushd`/`Set-Location` 대상 전부에서 판정하므로 `cd .git; rm phase-*` → `cd .cursor; rm g*` 같은 2단계 삭제와 `cd .claude && echo > settings.local.json`은 막힌다(`cd "$X"`·`cd -`처럼 위치를 모르면 게이트 on일 때 보호 파일 이름과 겹치는 경로를 보수적으로 차단). 같은 명령 안의 우회도 판정한다: 폴더 내용 복사(`cd .git && cp -R /tmp/f/. .`, `rsync -a /tmp/f/ .`, `ditto`, `cp -t`)는 대상 폴더 자체를, 링크(`ln -s scripts s`, 하드링크, `cp -s/-l`)는 링크 원본을, 압축 해제(`tar -x`·`bsdtar`·`unzip`·`cpio -i/-p`)는 `-C`/`-d`/`-D` 폴더(없으면 현재 폴더)를, `find … -delete/-exec/-execdir/-ok`는 검색 루트를 쓰기 대상으로 본다. 저장소 루트 자체는 대상에서 빼고, 대신 복사 원본 폴더의 최상위 이름을 검사한다(원본을 읽을 수 없거나 압축 해제·`find .`처럼 이름을 모르면 게이트 on일 때 차단). 홈 외 `$VAR`·`${VAR}`·백틱 경로는 게이트 on일 때 변수 뒤 부분이 보호 경로 이름과 겹치면 차단한다(`D=scripts; echo > $D/lib/gate_hook.py`, 변수만인 `rm -rf $D`도 차단). 게이트 on에서는 다음 구문 자체를 차단한다(정밀 해석 없이 포괄 차단): 작은따옴표 밖 `$(…)`·`<(…)`·`>(…)`·백틱이 쓰기 명령(cp·mv·rm·ln·install·rsync·ditto·tar·unzip·cpio·tee·dd·truncate·touch·mkdir·chmod·`sed -i`·`perl -i`·`>`/`>>` 등)과 한 명령에 있을 때(`bash -c`·`eval` 안이면 작은따옴표도 무시), 저장소 루트로 들어가는 폴더 내용 복사(`cp -R src/. .`, `rsync src/ .`)가 같은 명령의 다른 쓰기와 함께 있을 때(원본 채우기·`ln -sfn` TOCTOU), `find … -exec/-execdir/-ok/-okdir`와 `xargs`·`parallel`이 쓰기 명령·셸·인터프리터·`sed|perl -i`를 실행할 때, `tar`/`bsdtar`/`gtar`의 `-P`·`-s`·`--absolute-names`·`--transform`·`--xform`, `unzip -:`/`-^`, `--no-absolute-filenames` 없는 `cpio -i/-p`, 그리고 대상이 루트나 보호 폴더인 `rsync --files-from`·`--include-from`·`-R`/`--relative`. 이 때문에 게이트 on에서는 `echo x > $(mktemp)`, `find src -exec rm {} +`, `ls | xargs rm`, `mkdir -p b && cd b && cp -R ../t/. .`, `tar -xpsf …`도 막힌다(읽기용 `echo $(date)`, `git log --since=$(date +%F)`, `find … -exec grep`, `xargs grep`, `tar -tf`는 허용). 게이트 off에는 이 규칙들이 적용되지 않는다. 그래도 탐지하지 못하는 것: 알 수 없는 디렉터리나 변수 뒤에서 보호 파일과 이름이 겹치지 않는 새 파일 생성(`echo > $OUT/app.py`는 허용), 변수로 만든 앱 코드 경로(`D=src; echo > $D/a.ts`는 코드 게이트를 못 봄), 별도 명령 사이 TOCTOU(한 Bash 호출에서 백그라운드 작업 `sleep 5 && cp /tmp/p/* /tmp/empty/ &`를 띄우고 다음 호출에서 `cp -R /tmp/empty/. .` — 판정 시점에는 원본이 비어 있음), `tar -cf`·`7z`·`git apply`/`patch`가 쓰는 파일, PATH 앞의 가짜 `python3`, 난독화한 인라인 코드·스크립트 파일을 거친 쓰기. 게이트 off일 때(Low): `cd "$X"`·`cd -`처럼 위치를 모르는 `cd` 뒤의 게이트 파일 삭제(`cd "$X" && rm phase-*`)와 저장소 루트에서의 압축 해제·`find . -delete`, `$(…)`로 만든 경로(`cp x $(echo .git)/phase-*`), `find … -exec rm -rf .git`처럼 `-exec` 인자로만 나오는 경로는 게이트 파일 보호 판정에서 빠진다. Cursor 훅(Low): 워치독 시간 초과와 정상 응답이 겹치면 JSON이 두 번 출력될 수 있다(Cursor가 어떤 쪽을 읽을지 보장 없음). Claude Code PreToolUse 훅(Bash·PowerShell·Monitor·Write·Edit·MultiEdit·NotebookEdit)도 같은 판정을 쓰며, 훅 오류 시 항상 차단한다(게이트 off여도). 훅은 7초 안에 답하지 못하면 스스로 차단한다(Claude: 종료 코드 2, Cursor: deny; POSIX는 SIGALRM 백업). Claude Code 쪽 남은 위험: MCP 쓰기 도구(`mcp__*`)는 검사하지 않음, 사람이 `/hooks`·`/config`나 직접 편집으로 `disableAllHooks`를 켜면 꺼짐(`install-hooks`가 `.claude/settings*.json`에서 발견하면 경고), `install-hooks` 뒤 새 세션 전까지 미적용, PowerShell 문법은 best-effort. PowerShell `-EncodedCommand`(`-enc`·`-e`·`-ec` 등)는 내용을 판정할 수 없어 게이트 off여도 항상 차단한다.
 **마이그레이션 (다른 PC에서 `gate.json` 추적 해제 커밋을 pull할 때):**
 - 그 PC의 `git status`에 `.cursor/gate.json`이 **M**(수정됨)이면 pull이 `would be overwritten by merge`로 실패한다. 순서: `cp .cursor/gate.json ~/gate.keep && git checkout -- .cursor/gate.json && git pull` → `cp ~/gate.keep .cursor/gate.json && ./scripts/install-hooks.sh` (그 상태로 미러가 만들어짐).
 - **M이 아니면** pull이 로컬 `gate.json`을 지운다 → `./scripts/install-hooks.sh` 후 `./scripts/gate.sh status`로 확인하고, 쓰던 중이었다면 `gate.sh`로 다시 설정.
@@ -778,23 +775,37 @@ AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디�
 2. 상세 계획을 수정해 주세요 (구현은 아직 하지 않음)  
 3. 지금은 보류할게요  
 
-**⑦ 검증(Verify) / 리뷰(Review) 후, 내가 테스트까지 해본 뒤**
+**⑦ 검증(Verify) 후, 내가 테스트까지 해본 뒤**
 
-채팅에 **보안 점검 시작 → 완료·결과**(`시니어 보안` · Phase diff, 마지막 Phase Review는 branch 전체)가 있어야 한다.  
+채팅에 **보안 점검 시작 → 완료·결과**(`시니어 보안` · Phase diff)가 있어야 한다.  
 **직접 확인 가이드**(실행·확인·기대)대로 직접 해본다.  
-마지막 Phase면 그 위에 **실행 가이드**(준비·실행·접속)와 **역할 기여**(누가 무엇을·어디에 쓰이는지)가 있어야 한다.  
+마지막 Phase면 그 위에 **실행 가이드**(준비·실행·접속)와 **역할 기여**(누가 무엇을·어디에 쓰이는지)가 있어야 한다(`시니어 QA`가 Verify에서 작성).  
 AskQuestion: `Phase N을 직접 플레이해 보신 결과는 어떤가요?`  
 (화면이 없는 Phase는 `직접 확인해 보신 결과는 어떤가요?`)
 
 채팅 메뉴에는 **커밋 항목이 없다.** `git commit`은 내가 직접 한다.
 
-1. 직접 확인해 보니 통과예요  
-   → `approve-verify` → `allow-commit` (`git commit`은 내가 직접)  
+1. 직접 확인해 보니 통과예요. 리뷰(Review)로 가 주세요  
+   → `approve-verify` → `allow-commit` → `advance review` (`git commit`은 내가 직접)  
 2. 아직 문제 있어요. 같은 Phase에서 고치고 검증을 다시 해 주세요  
-3. 이 Phase는 통과. 다음 Phase로 가고, 지금은 조사(Explore)만 해 주세요  
-   (마지막 Phase이면: 이 Phase는 통과. 전체 개발을 마무리해 주세요)
+3. 지금은 보류할게요  
 
-3번(다음 Phase)은 `next-phase` → **`.cursor/handoff.md`** → **## 새 Chat handoff** (§0-5: Cursor Deeplink / Claude SessionStart / Codex·Antigravity 붙여넣기).  
+게이트가 켜져 있으면 `approve-verify`는 step이 `verify`일 때만, `advance review`는 Verify 다음에만 된다. Verify에서 바로 다음 Phase로 갈 수 없다(Review 필수).
+
+**⑧ 리뷰(Review) 후 (Human Verify)**
+
+채팅에 Review 결과(QA → 설계)가 있어야 한다. 마지막 Phase면 **보안 점검**(`시니어 보안` · branch 전체)도 있어야 하고, Verify(⑦)에서 낸 **실행 가이드**·**역할 기여**를 Review 반영본으로 다시 보여 준다.  
+AskQuestion: `Phase N 리뷰 결과를 보고 어떻게 할까요?`
+
+1. 이 Phase는 통과. 다음 Phase로 가고, 지금은 조사(Explore)만 해 주세요  
+   (마지막 Phase이면: 이 Phase는 통과. 전체 개발을 마무리해 주세요)  
+   → `next-phase`  
+2. 아직 문제 있어요. 같은 Phase에서 고쳐 주세요  
+   → `advance implement` (검증 승인·커밋 허용 초기화, 고친 뒤 Verify부터 다시)  
+3. 지금은 보류할게요  
+
+1번은 `next-phase` → **`.cursor/handoff.md`** → **## 새 Chat handoff** (§0-5: Cursor Deeplink / Claude SessionStart / Codex·Antigravity 붙여넣기).  
+`next-phase`는 커밋 잠금을 다시 건다(`allow_commit=false`). 이 Phase 커밋은 `next-phase` **전에** 한다.  
 
 ### 4-3. 메뉴에서 수정할 때 (수정 선택 + 프롬프트)
 
@@ -843,7 +854,7 @@ Phase 2 Verify에서 로그인이 실패해.
 | 단계 설정 | `./scripts/gate.sh advance explore\|document\|plan\|implement\|verify\|review\|human_verify` |
 | 커밋 잠금 해제 (채팅 메뉴에는 없음. 1번 통과 시 대행되거나 여기서 직접) | `./scripts/gate.sh allow-commit` |
 | 커밋 다시 잠금 | `./scripts/gate.sh deny-commit` |
-| 다음 Phase | `./scripts/gate.sh next-phase` (+ `.cursor/handoff.md`) |
+| 다음 Phase (Review 후 · 커밋 잠금 다시 걸림) | `./scripts/gate.sh next-phase` (+ `.cursor/handoff.md`) |
 | handoff 재생성 | `./scripts/gate.sh handoff` |
 | Deeplink 출력 | `./scripts/gate.sh handoff-url` |
 | Small용 해제 | `./scripts/gate.sh off` |

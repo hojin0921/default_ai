@@ -189,6 +189,13 @@ def main(argv: "list[str]") -> int:
         return 0
 
     if cmd == "approve-verify":
+        if gate.get("enabled") and gate.get("step") != "verify":
+            print(
+                f"approve-verify requires step=verify (now step={gate.get('step')}). "
+                "Advance to verify and run senior-qa first.",
+                file=sys.stderr,
+            )
+            return 1
         gate["verify_approved"] = True
         save_gate(gate, root)
         print(json.dumps(load_gate(root), ensure_ascii=False, indent=2))
@@ -243,12 +250,21 @@ def main(argv: "list[str]") -> int:
         return 0
 
     if cmd == "next-phase":
-        keep_commit = bool(gate.get("allow_commit"))
+        if gate.get("enabled") and (
+            gate.get("step") not in ("review", "human_verify") or not gate.get("verify_approved")
+        ):
+            print(
+                "next-phase requires step=review|human_verify and verify_approved=true "
+                f"(now step={gate.get('step')} verify_approved={gate.get('verify_approved')}). "
+                "Finish Verify (approve-verify) and Review first.",
+                file=sys.stderr,
+            )
+            return 1
         prev_phase = int(gate.get("phase") or 1)
         gate["phase"] = prev_phase + 1
         gate["step"] = "explore"
+        # Clears verify_approved and allow_commit: commit before next-phase.
         reset_phase_delivery_flags(gate)
-        gate["allow_commit"] = keep_commit
         save_gate(gate, root)
         gate = load_gate(root)
         _emit_handoff_note(root, gate, reason="next_phase", prev_phase=prev_phase)

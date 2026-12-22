@@ -87,7 +87,7 @@ scripts\gate.cmd status
 
 공통: `python scripts/_gate_cli.py status`
 
-Large: 채팅에서 Plan 승인(또는 동등하게 `./scripts/gate.sh on` → `approve-plan`)
+Large: 채팅에서 Plan 승인 (터미널: `on` → (K2 합의 후) `approve-design` → `kickoff phase_plan` → `approve-plan`. `on`과 `approve-plan`을 한 번에 묶지 않음)
 
 ## Phase 0 조건
 
@@ -98,5 +98,5 @@ Large: 채팅에서 Plan 승인(또는 동등하게 `./scripts/gate.sh on` → `
 
 ## 사람 가이드
 
-- 사용법 요약: 원본 템플릿 [`guide.md`](guide.md) (권장: `new-project` 스크립트 — `guide.md`·`.cursor/gate.json` 제외 복사, `.gitignore.project` → `.gitignore`, `.vscode/settings.json.project` → `.vscode/settings.json` 로 AI 파일 git·탐색기 제외)
+- 사용법 요약: 원본 템플릿 [`guide.md`](guide.md) (권장: `new-project` 스크립트 — `.cursor/gate.json` 제외 복사 (guide.md는 복사, .gitignore로 로컬 유지), `.gitignore.project` → `.gitignore`, `.vscode/settings.json.project` → `.vscode/settings.json` 로 AI 파일 git·탐색기 제외)
 - 프롬프트·게이트 상세: `docs/ai/agent-workflow.md`

@@ -25,6 +25,7 @@ from .phase_gate import (
     shell_disables_gate,
     shell_is_git_commit,
     shell_mutates_gate,
+    shell_runs_encoded_script,
     shell_writes_code,
     shell_writes_gate_file,
 )
@@ -49,6 +50,11 @@ def _tool_input(payload: dict[str, Any]) -> dict[str, Any]:
 def _shell_reason(
     command: str, gate: dict[str, Any], root: Path, cwd: str | None = None
 ) -> str | None:
+    if shell_runs_encoded_script(command):
+        return (
+            "phase-gate: PowerShell -EncodedCommand is always blocked (gate on or off): "
+            "the hook cannot inspect its content. Pass the script with -Command or -File."
+        )
     if shell_mutates_gate(command) or shell_writes_gate_file(command, root, cwd):
         return (
             "phase-gate: do not edit .cursor/gate.json or its mirror (.git/phase-gate.json) "

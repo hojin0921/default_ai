@@ -238,8 +238,36 @@ def _run(root: Path) -> None:
         "cat x | tee .cursor/gate.json",
         'bash -c "echo {} > .cursor/gate.json"',
         "git config core.hooksPath /dev/null",
+        'bash -lc "echo {} > .cursor/gate.json"',
+        'zsh -ec "echo {} > .cursor/gate.json"',
+        'sh -xc "rm .cursor/gate.json"',
+        'cmd /C "echo {} > .cursor/gate.json"',
+        'pwsh -Com "Set-Content .cursor/gate.json x"',
+        "pwsh -EncodedCommand AAA",
+        "powershell.exe -enc AAA",
+        "pwsh -e AAA",
+        "python3 -Ic \"open('.cursor/gate.json','w')\"",
+        "sed -Ei s/a/b/ .cursor/gate.json",
+        "sed -ri s/a/b/ .cursor/gate.json",
+        "sed --in-place=.b s/a/b/ .cursor/gate.json",
+        "perl -0pi -e s/a/b/ .cursor/gate.json",
+        "perl -i.bak -pe s/a/b/ .git/phase-gate.json",
+        "gawk -i inplace '{print}' .cursor/gate.json",
     ):
         assert shell_mutates_gate(cmd), cmd
+    for cmd in (
+        "sed -Ei s/a/b/ .git/phase-gate.json",
+        "perl -0pi -e s/a/b/ .cursor/gate.json",
+        "gawk -i inplace '{print}' .git/phase-gate.json",
+        'bash -lc "echo {} > .git/phase-gate.json"',
+    ):
+        assert shell_writes_gate_file(cmd, root), cmd
+    for cmd in ("sed -n p .cursor/gate.json", "awk '{print}' .cursor/gate.json",
+                "gawk '{print}' .cursor/gate.json"):
+        assert not shell_mutates_gate(cmd), cmd
+    for cmd in ("sed -n p .cursor/gate.json", "perl -ne print .cursor/gate.json",
+                "awk '{print}' .cursor/gate.json", "bash -C script.sh", "python3 -m pytest"):
+        assert not shell_writes_gate_file(cmd, root), cmd
     for cmd in ("cat .cursor/gate.json", "git diff .cursor/gate.json", "./scripts/gate.sh status"):
         assert not shell_mutates_gate(cmd), cmd
     for cmd in (
@@ -264,11 +292,46 @@ def _run(root: Path) -> None:
         ("cp /tmp/a src/a.ts", "src/a.ts"),
         ("python3 -c \"open('src/a.py','w')\"", "src/a.py"),
         ('sh -c "touch src/n.ts"', "src/n.ts"),
+        ('bash -lc "touch src/n.ts"', "src/n.ts"),
+        ('cmd /C "echo x > src/n.ts"', "src/n.ts"),
+        ('pwsh -Com "Set-Content src/n.ts x"', "src/n.ts"),
+        ("pwsh -EncodedCommand AAA", "."),
+        ("python3 -Ic \"open('src/a.py','w')\"", "src/a.py"),
+        ("node --eval=\"fs.writeFileSync('src/a.js','')\"", "src/a.js"),
+        ("node -p \"fs.writeFileSync('src/a.js','')\"", "src/a.js"),
+        ("ruby -we \"File.write('src/a.rb','')\"", "src/a.rb"),
+        ("php -r \"unlink('src/a.php');\"", "src/a.php"),
+        ("deno eval \"Deno.writeTextFileSync('src/a.ts','')\"", "src/a.ts"),
+        ("sed -Ei s/a/b/ src/a.ts", "src/a.ts"),
+        ("sed -ri s/a/b/ src/a.ts", "src/a.ts"),
+        ("sed --in-place=.b s/a/b/ src/a.ts", "src/a.ts"),
+        ("perl -0pi -e s/a/b/ src/a.ts", "src/a.ts"),
+        ("perl -i.bak -pe s/a/b/ src/a.ts", "src/a.ts"),
+        ("gawk -i inplace '{print}' src/a.ts", "src/a.ts"),
     ):
         assert shell_writes_code(cmd, root) == path, cmd
-    for cmd in ("cat src/a.ts", "grep -r foo src", "cp src/a.ts /tmp/a", "npm test"):
+    for cmd in ("cat src/a.ts", "grep -r foo src", "cp src/a.ts /tmp/a", "npm test",
+                "sed -n p src/a.ts", "perl -ne print src/a.ts", "awk '{print}' src/a.ts",
+                "bash -C script.sh", "python3 -m pytest src"):
         assert shell_writes_code(cmd, root) is None, cmd
-    print("PASS shell bypass patterns (gate.json, commit, code write)")
+    for cmd in (
+        'bash -lc "cp /tmp/e scripts/x.py"',
+        "python3 -Ic \"open('scripts/x.py','w')\"",
+        "node --eval=\"fs.writeFileSync('scripts/x.py','')\"",
+        "sed -Ei s/a/b/ .githooks/pre-commit",
+        "sed -ri s/a/b/ scripts/x.py",
+        "sed --in-place=.b s/a/b/ .githooks/pre-commit",
+        "perl -0pi -e s/a/b/ .githooks/pre-commit",
+        "perl -i.bak -pe s/a/b/ scripts/x.py",
+        "gawk -i inplace '{print}' scripts/x.py",
+        "find /tmp/x -exec sed -Ei s/a/b/ {} \\;",
+    ):
+        assert shell_disables_gate(cmd, root), cmd
+    for cmd in ("sed -n p scripts/x.py", "perl -ne print scripts/x.py",
+                "awk '{print}' .githooks/pre-commit", "python3 -m pytest scripts"):
+        assert not shell_disables_gate(cmd, root), cmd
+    print("PASS shell bypass patterns (gate.json, commit, code write, nested shell flags, "
+          "inline interpreter flags, in-place edits)")
 
     assert shell_uses_gate_cli("python scripts/_gate_cli.py status")
     assert shell_uses_gate_cli(r".\scripts\gate.cmd status")
@@ -317,8 +380,37 @@ def _run(root: Path) -> None:
     assert g2["step"] == "explore"
     print("PASS approve-design then approve-plan")
 
+    # Attack path: approvals chained at step=explore must not reach verify_approved.
+    for args in (("on",), ("approve-design",), ("kickoff", "phase_plan"), ("approve-plan",)):
+        p = gate_cmd(*args)
+        assert p.returncode == 0, (args, p.stderr)
+    assert load_gate(root)["step"] == "explore"
+    p = gate_cmd("approve-verify")
+    assert p.returncode == 1 and "step=verify" in p.stderr, p.stderr
+    assert load_gate(root)["verify_approved"] is False
+    g_forced = load_gate(root)
+    g_forced.update(step="explore", verify_approved=True)
+    save_gate(g_forced, root)
+    p = gate_cmd("advance", "review")
+    assert p.returncode == 1 and "step=explore" in p.stderr, p.stderr
+    assert load_gate(root)["step"] == "explore"
+    g_forced.update(step="verify", verify_approved=False)
+    save_gate(g_forced, root)
+    p = gate_cmd("approve-verify")
+    assert p.returncode == 0, p.stderr
+    assert load_gate(root)["verify_approved"] is True
+    p = gate_cmd("next-phase")
+    assert p.returncode == 1 and "step=review" in p.stderr, p.stderr
+    assert load_gate(root)["phase"] == g_forced["phase"]
+    g_forced.update(step="review", verify_approved=False)
+    save_gate(g_forced, root)
+    p = gate_cmd("next-phase")
+    assert p.returncode == 1 and "verify_approved" in p.stderr, p.stderr
+    print("PASS approve-verify / advance review / next-phase need verify (+ review) step")
+
     g_open = load_gate(root)
     g_open["allow_commit"] = True
+    g_open["verify_approved"] = True
     g_open["phase"] = 1
     g_open["step"] = "review"
     save_gate(g_open, root)
@@ -327,13 +419,15 @@ def _run(root: Path) -> None:
     after_next = load_gate(root)
     assert after_next["phase"] == 2
     assert after_next["step"] == "explore"
-    assert after_next["allow_commit"] is True
-    print("PASS next-phase keeps allow_commit")
+    assert after_next["allow_commit"] is False
+    assert after_next["verify_approved"] is False
+    print("PASS next-phase clears allow_commit")
 
     g_closed = load_gate(root)
     g_closed["allow_commit"] = False
+    g_closed["verify_approved"] = True
     g_closed["phase"] = 2
-    g_closed["step"] = "review"
+    g_closed["step"] = "human_verify"
     save_gate(g_closed, root)
     p = gate_cmd("next-phase")
     assert p.returncode == 0, p.stderr
@@ -400,9 +494,12 @@ def _run(root: Path) -> None:
         ".env.example",
         ".vscode/settings.json.project",
         "AGENTS.md",
+        "guide.md",
     ):
         assert not should_exclude(ROOT, Path(rel)), rel
-    print("PASS new_project excludes template working state")
+    ignore_lines = (ROOT / ".gitignore.project").read_text(encoding="utf-8").splitlines()
+    assert "guide.md" in ignore_lines, "guide.md must stay local in copied projects"
+    print("PASS new_project excludes template working state (guide.md copied, git-ignored)")
 
     from new_project import apply_project_docs
 
@@ -447,6 +544,18 @@ def _run(root: Path) -> None:
         assert after["allow_commit"] is (not cleared), (frm, to)
         assert ("cleared" in p.stderr) is cleared, (frm, to, p.stderr)
     print("PASS advance back from verify+ clears verify_approved/allow_commit")
+
+    # Gate off: approve-verify / next-phase keep the permissive behavior.
+    g_off = load_gate(root)
+    g_off.update(enabled=False, step="explore", verify_approved=False)
+    save_gate(g_off, root)
+    p = gate_cmd("approve-verify")
+    assert p.returncode == 0, p.stderr
+    phase_off = load_gate(root)["phase"]
+    p = gate_cmd("next-phase")
+    assert p.returncode == 0, p.stderr
+    assert load_gate(root)["phase"] == phase_off + 1
+    print("PASS gate off: approve-verify / next-phase at any step")
 
     tmp = Path(tempfile.mkdtemp())
     (tmp / ".cursor").mkdir()
@@ -871,6 +980,7 @@ def _run_mirror_tests(root: Path) -> None:
     _run_code_path_normalize_tests()
     _run_copy_sync_tests()
     _run_hook_timing_tests(root)
+    _run_in_place_and_wrapper_tests()
 
 
 def _copy_tooling(repo: Path) -> None:
@@ -1036,6 +1146,8 @@ def _run_claude_hook_tests(root: Path) -> None:
         write(".git/phase-gate.json", "MultiEdit"),
         write(".cursor/gate.json"),
         bash("echo 1 > .git/phase-gate.json"),
+        bash("pwsh -EncodedCommand AAA"),
+        bash("powershell -enc AAA", "PowerShell"),
     ]
     denied = always + [
         write("src/a.py"),
@@ -1087,7 +1199,8 @@ def _run_claude_hook_tests(root: Path) -> None:
     for payload in always:
         res = claude_hook(payload, home=home)
         assert _claude_denies(res), (payload, res)
-    print("PASS claude hook: gate off allows code/tooling; gate state always denied")
+    print("PASS claude hook: gate off allows code/tooling; gate state and pwsh -EncodedCommand "
+          "always denied")
 
     # Parity: Cursor gate_check and the Claude adapter decide the same.
     table = [
@@ -1561,6 +1674,70 @@ def _run_code_prefix_tests(root: Path) -> None:
     for cmd in ("cat internal/a.go", "grep -r x ios", "cp pkg/b.go /tmp/b.go"):
         assert shell_writes_code(cmd, root) is None, cmd
     print("PASS code prefixes (cmd/ internal/ pkg/ ios/ android/ .github/workflows/)")
+
+
+
+def _run_in_place_and_wrapper_tests() -> None:
+    """perl writes its args unless clearly read-only; perl switch clusters (`-C -pi`,
+    `-dpi`); `pwsh -File x -e`; `bash -c --`; sed/awk long-option abbreviations; the
+    dedicated -EncodedCommand message. Judged by decide_pre_tool in a temp repo."""
+    from lib.gate_hook import decide_pre_tool  # noqa: PLC0415
+
+    repo = _tmp_repo()
+
+    def deny(cmd: str) -> "str | None":
+        return decide_pre_tool({"hook_event_name": "PreToolUse", "tool_name": "Bash",
+                                "tool_input": {"command": cmd}}, repo)
+
+    try:
+        save_gate(_enabled_gate(step="explore", allow_commit=False), repo)
+        for cmd in (
+            # R1: perl without -i still writes its args (HEAD level)
+            "perl -e 'unlink @ARGV' scripts/gate.sh",
+            "perl -e 'unlink @ARGV' .githooks/pre-commit",
+            "perl x.pl scripts/lib/phase_gate.py",
+            "perl -e 'open F,\">\",shift' .claude/settings.json",
+            "perl -e 'unlink shift' src/a.ts",
+            "perl -pe 's/a/b/ee' src/a.ts",
+            "perl -pe 'BEGIN{$^I=\"\"} s/a/b/' src/a.ts",
+            "perl -MFile::Copy -ne print src/a.ts",
+            # R2: -C/-x/-d do not swallow the next word; -d/-C keep parsing the cluster
+            "perl -C -pi -e 's/a/b/' src/a.ts",
+            "perl -C -pi -e 's/a/b/' scripts/lib/phase_gate.py",
+            "perl -x -pi -e 's/a/b/' src/a.ts",
+            "perl -d -pi -e 's/a/b/' src/a.ts",
+            "perl -dpi -e 's/a/b/' src/a.ts",
+            "perl -CSD -pi -e 's/a/b/' src/a.ts",
+            # L3: `--` after -c
+            "bash -c -- 'rm src/a.ts'",
+            "sh -c -- 'rm scripts/claude_hook.py'",
+            # L4: GNU long-option abbreviations / inplace include paths
+            "sed --in 's/a/b/' src/a.ts",
+            "sed --in-pl=.b 's/a/b/' scripts/x.py",
+            "gawk --inc=inplace '{print}' src/a.ts",
+            "gawk --include inplace '{print}' src/a.ts",
+            "gawk -i /usr/share/awk/inplace.awk '{print}' src/a.ts",
+        ):
+            assert deny(cmd), cmd
+        # pure-read perl (-e code only, no -i, no write/eval/open) prints to stdout: allowed
+        for cmd in ("perl -pe 's/a/b/' src/a.ts", "perl -ne print src/a.ts",
+                    "perl -lane 'print $F[0]' src/a.ts"):
+            assert deny(cmd) is None, cmd
+
+        save_gate(dict(DEFAULT_GATE), repo)
+        # L1: words after -File belong to the script, not to pwsh
+        for cmd in ("pwsh -File build.ps1 -e prod", "pwsh -File build.ps1 -En prod",
+                    "powershell -f build.ps1 -enc x"):
+            assert deny(cmd) is None, cmd
+        # L2: dedicated message for the opaque -EncodedCommand
+        for cmd in ("pwsh -EncodedCommand AAA", "powershell.exe -enc AAA"):
+            reason = deny(cmd) or ""
+            assert "EncodedCommand is always blocked" in reason, (cmd, reason)
+            assert "gate.json" not in reason, reason
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+    print("PASS perl write args / switch clusters, pwsh -File, sh -c --, sed/awk long "
+          "abbreviations, -EncodedCommand message")
 
 
 def _run_code_path_normalize_tests() -> None:

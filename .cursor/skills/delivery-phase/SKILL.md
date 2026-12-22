@@ -210,7 +210,7 @@ flowchart TB
 | 5 Verify | `senior-qa` ∥ (code Phase) `senior-security` 1차 병렬 | `approve-verify` | `review` |
 | 6 Review | `senior-qa` → `senior-architect` → (last Phase) `senior-security` | Human Verify 메뉴 | `next-phase` / done |
 
-**통과(Verify):** `approve-verify` → `allow-commit` (순서). `verify_approved` 없으면 커밋 훅 차단.
+**통과(Verify):** `approve-verify` → `allow-commit` → `advance review` (순서). `verify_approved` 없으면 커밋 훅 차단.
 
 **next-phase / approve-plan:** Phase delivery flags 전부 리셋. Both write **`.cursor/handoff.md`**. After `next-phase`, show **## 새 Chat handoff** (Start prompt + host line: Cursor Deeplink / Claude SessionStart / Codex·Antigravity paste) and **stop** unless human continues in this chat.
 

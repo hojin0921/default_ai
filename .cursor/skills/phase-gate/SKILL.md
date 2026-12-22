@@ -132,22 +132,31 @@ AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디�
 When Implement work is done and human agrees to verify:  
 → `./scripts/gate.sh advance verify` then launch **senior-qa**
 
-**After Verify / Review (and human user test)**
+**After Verify (and human user test)**
 
 Chat must include **직접 확인 가이드** (실행 / 확인 / 기대 / 실패 시) before the menu.  
-If this is the **last** Phase in the Plan, also include **실행 가이드** (준비 / 실행 / 접속) and **역할 기여** (역할 / 만든 것 / 어떻게 쓰이는지) *before* 직접 확인 가이드.  
+If this is the **last** Phase in the Plan, also include **실행 가이드** (준비 / 실행 / 접속) and **역할 기여** (역할 / 만든 것 / 어떻게 쓰이는지) *before* 직접 확인 가이드 (`senior-qa` writes them at Verify).  
 AskQuestion prompt (N = `gate.json` `phase`): `Phase N을 직접 플레이해 보신 결과는 어떤가요?`  
 Protocol/docs-only: `Phase N을 직접 확인해 보신 결과는 어떤가요?`
 
 Do **not** put 커밋 / `git commit` / `allow-commit` in option labels. Humans commit themselves.
 
-1. 직접 확인해 보니 통과예요  
-   → `./scripts/gate.sh approve-verify` then `./scripts/gate.sh allow-commit` (unlocks hook only; do not `git commit`)  
+1. 직접 확인해 보니 통과예요. 리뷰(Review)로 가 주세요  
+   → `./scripts/gate.sh approve-verify` then `./scripts/gate.sh allow-commit` (unlocks hook only; do not `git commit`) then `./scripts/gate.sh advance review`  
 2. 아직 문제 있어요. 같은 Phase에서 고치고 검증을 다시 해 주세요  
    — same/next message may include what’s wrong / how to fix  
-3. (다음 Phase가 있으면) 이 Phase는 통과. 다음 Phase로 가고, 지금은 조사(Explore)만 해 주세요  
+3. 지금은 보류할게요  
+
+With the gate enabled, `approve-verify` works only at step `verify`, and `advance review` only from Verify. There is no Verify → next-phase shortcut (Review is required).
+
+**After Review (Human Verify)**
+
+Chat must include the Review result (`senior-qa` → `senior-architect`). If this is the **last** Phase in the Plan, also include the branch-wide `senior-security` result and repeat the Verify **실행 가이드** and **역할 기여**, updated with the Review result.  
+AskQuestion prompt: `Phase N 리뷰 결과를 보고 어떻게 할까요?`
+
+1. (다음 Phase가 있으면) 이 Phase는 통과. 다음 Phase로 가고, 지금은 조사(Explore)만 해 주세요  
    → `./scripts/gate.sh next-phase`, then Explore only  
-   (`next-phase` does not change `allow_commit`. If already unlocked, it stays open.)  
+   (next-phase는 커밋 잠금을 다시 건다. 커밋은 next-phase 전에. With the gate enabled it needs step `review`|`human_verify` and `verify_approved=true`.)  
    **Chat handoff (토큰 절약 · 권장):** `next-phase` / `approve-plan` writes `.cursor/handoff.md`. After gate runs, read that file and show **## 새 Chat handoff**:
    - Gate snapshot (phase/step)
    - **Start prompt** (copy-paste fenced block) — **모든 도구**
@@ -156,8 +165,11 @@ Do **not** put 커밋 / `git commit` / `allow-commit` in option labels. Humans c
      - **Claude Code:** New session or `/clear` → `SessionStart` hook (`.claude/settings.json`) injects summary; or paste Start prompt.
      - **Codex / Antigravity:** New Agent chat → paste Start prompt; agent reads handoff per `AGENTS.md` on first turn if no hook.
    - Then **stop** — do not start Explore in this chat unless the human asks to continue here.  
-3. (마지막 Phase이면) 이 Phase는 통과. 전체 개발을 마무리해 주세요  
+1. (마지막 Phase이면) 이 Phase는 통과. 전체 개발을 마무리해 주세요  
    → do **not** run `next-phase`. Keep **실행 가이드** and **역할 기여** in the reply (or repeat them).  
+2. 아직 문제 있어요. 같은 Phase에서 고쳐 주세요  
+   → `./scripts/gate.sh advance implement` (clears verify_approved / allow_commit; Verify again after the fix)  
+3. 지금은 보류할게요  
 
 **approve-plan (K4 → Phase 1):** also writes `.cursor/handoff.md`. When Delivery may start in a **new Chat**, show the same **## 새 Chat handoff** block after `approve-plan`.
 

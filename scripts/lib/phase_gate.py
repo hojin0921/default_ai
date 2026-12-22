@@ -686,6 +686,12 @@ def can_advance_to(gate: dict[str, Any], target_step: str) -> tuple[bool, str]:
         return True, ""
 
     if target_step == "review":
+        if gate.get("enabled") and current not in ("verify", "review"):
+            return (
+                False,
+                f"advance review blocked: step={current}; Review only follows Verify "
+                "(advance verify, senior-qa, approve-verify first).",
+            )
         if not gate.get("verify_approved"):
             return (
                 False,
@@ -774,7 +780,8 @@ _SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "powershell", "cm
 _INTERPRETERS = {"python", "python3", "node", "ruby", "perl", "deno", "bun", "php"}
 # Commands that only read their file args (when not given -i / redirect into the file).
 _READ_ONLY = {"cat", "less", "more", "head", "tail", "grep", "rg", "egrep", "fgrep", "jq",
-              "wc", "diff", "ls", "stat", "file", "bat", "awk", "sed", "code", "open"}
+              "wc", "diff", "ls", "stat", "file", "bat", "awk", "gawk", "mawk", "nawk",
+              "sed", "code", "open"}
 _GIT_READ = {"diff", "log", "show", "status", "blame", "grep", "ls-files", "cat-file",
              "check-ignore", "ls-tree", "rev-parse"}
 _GIT_GLOBAL_WITH_VALUE = ("-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path")
@@ -908,11 +915,15 @@ def _unwrap(seg: _Segment) -> list[_Segment]:
             words = words[1:]
             continue
         if _strip_exe(head) in _SHELLS:
-            for flag in ("-c", "/c", "-Command", "-command"):
-                if flag in words[1:]:
-                    i = words.index(flag)
-                    inner = " ".join(words[i + 1 :])
-                    return [*pre, _Segment([], seg.targets), *_segments(inner)]
+            shell = _strip_exe(head)
+            if _ps_encoded_index(shell, words) is not None:
+                return [*pre, _Segment([_OPAQUE_CMD], seg.targets)]
+            i = _inline_flag_index(shell, words)
+            if i is not None:
+                if shell in _POSIX_SHELLS and words[i + 1 : i + 2] == ["--"]:
+                    i += 1  # `bash -c -- 'script'`
+                inner = " ".join(words[i + 1 :])
+                return [*pre, _Segment([], seg.targets), *_segments(inner)]
             if seg.heredocs:  # `bash <<EOF` runs the body as a script
                 out = [*pre, _Segment([], seg.targets)]
                 for body in seg.heredocs:
@@ -922,6 +933,63 @@ def _unwrap(seg: _Segment) -> list[_Segment]:
             return [*pre, _Segment([], seg.targets), *_segments(" ".join(words[1:]))]
         break
     return [*pre, _Segment(words, seg.targets, seg.heredocs)]
+
+
+# A script the hook cannot read (PowerShell -EncodedCommand): denied gate on or off, and
+# treated as a write of the repo root by every other check.
+_OPAQUE_CMD = "\x00encoded-script"
+_POSIX_SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh", "fish"})
+
+
+def _ps_name(word: str) -> str | None:
+    """PowerShell parameter name (`-Com`, `--com`, `/Com` -> `com`), else None."""
+    if len(word) < 2 or word[0] not in "-/":
+        return None
+    return word.lstrip("-/").lower() or None
+
+
+def _ps_encoded_index(shell: str, words: list[str]) -> int | None:
+    """Index of pwsh/powershell `-EncodedCommand` (any prefix, `-e`, `-ec`), else None.
+
+    Stops at `-File` (`-f`, `-fi`, `-fil`): later words are the script's own arguments."""
+    if shell not in ("pwsh", "powershell"):
+        return None
+    for i, word in enumerate(words[1:], 1):
+        name = _ps_name(word)
+        if name and "file".startswith(name):
+            return None
+        if name and (name == "ec" or "encodedcommand".startswith(name)):
+            return i
+    return None
+
+
+def shell_runs_encoded_script(command: str) -> bool:
+    """True when the command runs PowerShell `-EncodedCommand` (always denied)."""
+    try:
+        segs = _segments(command.strip())
+    except ValueError:
+        return False
+    return any(seg.words[:1] == [_OPAQUE_CMD] for seg in segs)
+
+
+def _inline_flag_index(shell: str, words: list[str]) -> int | None:
+    """Index of the flag after which the rest of `words` is an inline script, else None.
+
+    sh family: a short-flag cluster with `c` (`-c`, `-lc`, `-ec`; `-C` is noclobber).
+    cmd: `/c`, `/k`. pwsh/powershell: `-c`, `-command` or any prefix (`-com`).
+    """
+    for i, word in enumerate(words[1:], 1):
+        if shell in _POSIX_SHELLS:
+            if word.startswith("-") and not word.startswith("--") and "c" in word[1:]:
+                return i
+        elif shell == "cmd":
+            if word.lower() in ("/c", "/k"):
+                return i
+        else:
+            name = _ps_name(word)
+            if name and name.startswith("c") and "command".startswith(name):
+                return i
+    return None
 
 
 def _strip_exe(name: str) -> str:
@@ -964,12 +1032,112 @@ def _git_sub_index(words: list[str]) -> int:
     return i
 
 
+_AWK_CMDS = frozenset({"awk", "gawk", "mawk", "nawk"})
+_IN_PLACE_CMDS = frozenset({"sed", "perl", *_AWK_CMDS})
+# perl switches whose argument is the rest of the cluster (`-Mstrict`, `-I.`, `-xdir`) ...
+_PERL_REST_ARG = frozenset("eEMmIx")
+# ... or, when the cluster ends there, the next word (`-e CODE`, `-I dir`). `-M`/`-x` never
+# take the next word, and `-C`/`-d`/`-D`/`-l`/`-0` keep parsing switches (`-dpi`, `-C -pi`
+# edit in place), so they are scanned through below.
+_PERL_NEXT_WORD = frozenset("eEI")
+_PERL_HEX = frozenset("0123456789xXabcdefABCDEF")  # `-0777pi`, `-l0pi`, `-0x1Fpi`
+_PERL_UNICODE = frozenset("0123456789IOEioASDLa")  # `-CSD`, `-C7`
+# Inline perl that may write or run hidden code even without a write API name (`open F,">"`,
+# `$^I`, backticks, `&{"unl"."ink"}`, `->`, `CORE::`, `s//.../ee`, `eval`, module loads).
+_PERL_UNSAFE_RE = re.compile(
+    r"\b(?:open|sysopen|dbmopen|tie|eval|do|require|use|qx|syscall|pipe|fork|glob|goto)\b"
+    r"|[`&]|->|::|\$\{|\$\^I|[/}#!|]\w*e\w*e"
+)
+
+
+class _PerlArgs:
+    """perl command line: `-i` anywhere in the switches, `-e`/`-E` code, other switches
+    that load or pick code (`M m I x d D`), and whether a script file runs."""
+
+    def __init__(self, words: list[str]) -> None:
+        self.in_place = False
+        self.code: list[str] = []
+        self.switches: set[str] = set()
+        self.script = False
+        i = 1
+        while i < len(words):
+            w = words[i]
+            i += 1
+            if w == "--" or not w.startswith("-") or w == "-" or w.startswith("--"):
+                self.script = not self.code  # first non-switch word is the script
+                return
+            i = self._cluster(w[1:], words, i)
+
+    def _cluster(self, cluster: str, words: list[str], i: int) -> int:
+        j = 0
+        while j < len(cluster):
+            ch = cluster[j]
+            j += 1
+            if ch == "i":
+                self.in_place = True
+                return i  # the rest is the backup suffix (`-i.bak`)
+            if ch in "0lC":  # optional value, then more switches (`-0pi`, `-lpi`, `-CSpi`)
+                allowed = _PERL_UNICODE if ch == "C" else _PERL_HEX
+                while j < len(cluster) and cluster[j] in allowed:
+                    j += 1
+                continue
+            if ch in _PERL_REST_ARG:
+                value = cluster[j:]
+                if not value and ch in _PERL_NEXT_WORD and i < len(words):
+                    value = words[i]
+                    i += 1
+                if ch in "eE":
+                    self.code.append(value)
+                else:
+                    self.switches.add(ch)
+                return i
+            if ch in "dD":
+                self.switches.add(ch)
+        return i
+
+    def reads_only(self) -> bool:
+        """Inline `-e` code with no `-i`, no script file, no module/debugger switches and
+        nothing in the code that can write (`perl -ne print f`, `perl -pe s/a/b/ f`)."""
+        if self.in_place or self.script or not self.code or self.switches:
+            return False
+        return not any(_CODE_WRITE_RE.search(c) or _PERL_UNSAFE_RE.search(c) for c in self.code)
+
+
+def _edits_in_place(cmd: str, words: list[str]) -> bool:
+    """sed -i/-I/--in-place (any cluster: `-Ei`, `-i.bak`, `--in`), perl -i (`-0pi`,
+    `-i.bak`, `-C -pi`), awk/gawk/mawk/nawk `-i inplace` / `--include=inplace` (any
+    abbreviation from `--inc`, or a path such as `/usr/share/awk/inplace.awk`).
+    `words[0]` is the command."""
+    rest = words[1:]
+    if cmd == "sed":
+        return any(
+            w.startswith("--i")  # `--in-place` or any GNU abbreviation (`--in`, `--i=.b`)
+            or (w.startswith("-") and not w.startswith("--") and set("iI") & set(w[1:]))
+            for w in rest
+        )
+    if cmd == "perl":
+        return _PerlArgs(words).in_place
+    if cmd in _AWK_CMDS:
+        for j, w in enumerate(rest):
+            nxt = rest[j + 1] if j + 1 < len(rest) else ""
+            name, eq, value = w.partition("=")
+            if w == "-i" or (len(name) >= 3 and "--include".startswith(name)):
+                value = value if eq else nxt  # `--inc=inplace`, `-i /usr/share/awk/inplace.awk`
+            elif w.startswith("-i") and not w.startswith("--"):
+                value = w[2:]  # `-iinplace`
+            else:
+                continue
+            if "inplace" in value:
+                return True
+    return False
+
+
 def _is_read_only(words: list[str]) -> bool:
     cmd = _cmd(words)
     if cmd == "git":
         sub = next((w for w in words[1:] if not w.startswith("-")), "")
         return sub in _GIT_READ
-    if cmd in ("sed", "perl") and any(w.startswith("-i") or w == "-pi" for w in words[1:]):
+    if cmd in _IN_PLACE_CMDS and _edits_in_place(cmd, words):
         return False
     return cmd in _READ_ONLY
 
@@ -999,6 +1167,8 @@ def shell_mutates_gate(command: str) -> bool:
         words = seg.words
         if not words:
             continue
+        if words[0] == _OPAQUE_CMD:
+            return True
         joined = " ".join(words)
         if (
             _cmd(words) == "git"
@@ -1053,13 +1223,50 @@ def _code_strings(seg: _Segment) -> list[str]:
     Only code that calls a write/delete/exec API counts; read-only code yields nothing.
     """
     words = seg.words
-    if _cmd(words) not in _INTERPRETERS:
+    cmd = _cmd(words)
+    if cmd not in _INTERPRETERS:
         return []
     parts = list(seg.heredocs)
-    if any(f in words for f in ("-c", "-e", "--eval")):
+    if any(f in words for f in ("-c", "-e", "--eval")) or _inline_code_flag(cmd, words):
         parts.append(" ".join(words[1:]))
     parts = [part.replace("\\", "/") for part in parts]
     return [m for part in parts if _CODE_WRITE_RE.search(part) for m in _QUOTED_RE.findall(part)]
+
+
+def _short_cluster_has(word: str, letters: str, stop: str = "") -> bool:
+    """`word` is a short-flag cluster (`-Ic`) with one of `letters` before any of `stop`."""
+    if not word.startswith("-") or word.startswith("--"):
+        return False
+    for ch in word[1:]:
+        if ch in letters:
+            return True
+        if ch in stop:
+            return False
+    return False
+
+
+def _inline_code_flag(cmd: str, words: list[str]) -> bool:
+    """Interpreter flag that runs code from the command line: python `-c` in a cluster
+    (`-Ic`, `-c"..."`), node/bun `-e`/`-p`/`--eval[=]`/`--print[=]`, ruby `-e`, perl
+    `-e`/`-E` (`-pe`, `-ne`), php `-r`, `deno eval`."""
+    rest = words[1:]
+    if cmd in ("python", "python3"):
+        return any(_short_cluster_has(w, "c", stop="mWX") for w in rest)
+    if cmd in ("node", "bun"):
+        return any(
+            _short_cluster_has(w, "ep", stop="r")
+            or w.split("=", 1)[0] in ("--eval", "--print")
+            for w in rest
+        )
+    if cmd == "ruby":
+        return any(_short_cluster_has(w, "e", stop="IrCEFx") for w in rest)
+    if cmd == "perl":
+        return bool(_PerlArgs(words).code)
+    if cmd == "php":
+        return any(_short_cluster_has(w, "r") for w in rest)
+    if cmd == "deno":
+        return next((w for w in rest if not w.startswith("-")), "") == "eval"
+    return False
 
 
 def _dest_is_cwd(path: str) -> bool:
@@ -1230,7 +1437,8 @@ def _runs_writer_after(text: str, triggers: "set[str] | frozenset[str]") -> bool
         rest = [_bare_cmd(t) for t in tokens[start + 1 :]]
         if any(t in _WRITER_CMDS for t in rest):
             return True
-        if {"sed", "perl"} & set(rest) and any(t.startswith("-i") or t == "-pi" for t in rest):
+        words = [t.strip("'\"") for t in tokens[start + 1 :]]
+        if any(t in _IN_PLACE_CMDS and _edits_in_place(t, words[j:]) for j, t in enumerate(rest)):
             return True
     return False
 
@@ -1325,6 +1533,8 @@ def _write_candidates(seg: _Segment) -> list[str]:
     candidates = list(seg.targets)
     words = seg.words
     cmd = _cmd(words)
+    if cmd == _OPAQUE_CMD:
+        return [*candidates, _dir_write(".")]
     args = _non_flags(words)
     tdir = _target_dir(words) if cmd in ("cp", "mv", "ln", "install") else None
     if cmd in _WRITE_LAST_ARG and args:
@@ -1357,7 +1567,9 @@ def _write_candidates(seg: _Segment) -> list[str]:
         candidates.extend(_find_writes(words))
     elif cmd in _PS_WRITE_CMDS:
         candidates.extend(_ps_path_args(words))
-    elif cmd in ("sed", "perl") and not _is_read_only(words):
+    elif cmd == "perl" and not _PerlArgs(words).reads_only():
+        candidates.extend(args)  # any perl script may write its args (`unlink @ARGV`)
+    elif cmd in _IN_PLACE_CMDS and _edits_in_place(cmd, words):
         candidates.extend(args)
     elif cmd == "dd":
         candidates.extend(a[3:] for a in args if a.startswith("of="))
@@ -1801,7 +2013,9 @@ def _seg_writes(seg: _Segment) -> bool:
         return _cpio_extract_dirs(words) is not None
     if cmd in _WRITER_CMDS - _SHELLS - _INTERPRETERS:
         return True
-    if cmd in ("sed", "perl") and not _is_read_only(words):
+    if cmd == _OPAQUE_CMD or cmd == "perl":  # perl: any script may write (as before)
+        return True
+    if cmd in _IN_PLACE_CMDS and _edits_in_place(cmd, words):
         return True
     return bool(_code_strings(seg))
 
