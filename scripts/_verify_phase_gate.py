@@ -850,6 +850,7 @@ def _run_mirror_tests(root: Path) -> None:
     _run_dir_write_tests(root)
     _run_blanket_tests(root)
     _run_code_prefix_tests(root)
+    _run_code_path_normalize_tests()
     _run_hook_timing_tests(root)
 
 
@@ -1426,6 +1427,42 @@ def _run_code_prefix_tests(root: Path) -> None:
     for cmd in ("cat internal/a.go", "grep -r x ios", "cp pkg/b.go /tmp/b.go"):
         assert shell_writes_code(cmd, root) is None, cmd
     print("PASS code prefixes (cmd/ internal/ pkg/ ios/ android/ .github/workflows/)")
+
+
+def _run_code_path_normalize_tests() -> None:
+    """Code paths are judged after `..`, symlink and (macOS/Windows) case normalization."""
+    tmp = Path(tempfile.mkdtemp()).resolve()
+    try:
+        subprocess.run(["git", "init", "-q", str(tmp)], check=True)
+        for d in ("src", "cmd", "docs"):
+            (tmp / d).mkdir()
+        (tmp / "docs" / "lnk").symlink_to(tmp / "cmd", target_is_directory=True)
+        (tmp / "docs" / "rel").symlink_to("../src", target_is_directory=True)
+        (tmp / "cmd" / "sub").mkdir()
+        (tmp / "docs" / "deep").symlink_to(tmp / "cmd" / "sub", target_is_directory=True)
+        code = [
+            "docs/../src/a.py", "docs/../cmd/x.go", "./docs/../src/a.py",
+            "docs/lnk/x.go", "docs/rel/a.py", str(tmp / "docs" / "lnk" / "x.go"),
+            ".claude/worktrees/w1/src/a.py", "docs/deep/../x.go",
+        ]
+        not_code = ["docs/a.md", "docs/../docs/a.md", "README.md", "srcx/a.py", "/tmp/src/a.py"]
+        if sys.platform in ("darwin", "win32"):
+            code += ["SRC/a.py", "Cmd/x.go", ".GitHub/Workflows/ci.yml", str(tmp / "SRC" / "a.py")]
+        for path in code:
+            assert is_code_path(path, tmp), path
+        for path in not_code:
+            assert not is_code_path(path, tmp), path
+        for cmd, path in (
+            ("echo x > docs/../src/a.py", "docs/../src/a.py"),
+            ("cp /tmp/e docs/lnk/x.go", "docs/lnk/x.go"),
+            ("echo x > docs/deep/../x.go", "docs/deep/../x.go"),
+        ) + ((("echo x > CMD/x.go", "CMD/x.go"),) if sys.platform == "darwin" else ()):
+            assert shell_writes_code(cmd, tmp) == path, cmd
+        for cmd in ("cat docs/lnk/x.go", "echo x > docs/a.md"):
+            assert shell_writes_code(cmd, tmp) is None, cmd
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print("PASS code path normalization (.., symlink, case)")
 
 
 def _run_blanket_tests(root: Path) -> None:

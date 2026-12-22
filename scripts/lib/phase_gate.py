@@ -334,15 +334,21 @@ def _expand_home(text: str) -> str:
     return os.path.expanduser(text)
 
 
-def _infra_rel(path: str, root: Path | None = None) -> str:
+def _infra_rel(path: str, root: Path | None = None, kernel: bool = False) -> str:
     """Folded repo-relative path after `..`/symlink/`~`/`$HOME` resolution.
+
+    `kernel=True` resolves component by component like the OS does (`realpath` before any
+    lexical `..` collapse), so `docs/link/../x` follows the link first.
 
     Paths inside the git common dir map to `.git/...` (worktrees); a path that contains
     the repo (e.g. `..`, `/`) maps to `.`; other outside paths stay absolute.
     """
     root = (root or find_repo_root()).resolve()
     text = _expand_home(path.replace("\\", "/"))
-    full = Path(os.path.normpath(str(root / text)))
+    if kernel:
+        full = Path(os.path.realpath(str(root / text)))
+    else:
+        full = Path(os.path.normpath(str(root / text)))
     try:
         full = full.resolve()
     except (OSError, RuntimeError, ValueError):
@@ -569,20 +575,43 @@ def _unknown_dir_hits_infra(path: str, root: Path) -> bool:
 
 
 def is_code_path(path: str, root: Path | None = None) -> bool:
+    """True for paths under CODE_PREFIXES (or inside an isolation worktree's copy).
+
+    Judged twice and either match counts: the literal repo-relative path, and the
+    `_infra_rel` forms, lexical and kernel-order (`..` collapsed, symlinks resolved, `~`/`$HOME` expanded, case
+    folded on macOS/Windows), so `SRC/a.py`, `docs/../src/a.py` or a link into `cmd/`
+    are code too. The second form only adds matches; it never clears the first.
+    """
     rel = normalize_rel(path, root)
-    if _is_code_rel(rel):
+    if _is_code_rel(rel) or _is_code_rel(_strip_worktree_plain(rel) or ""):
         return True
-    # Isolation worktree: `.claude/worktrees/<name>/src/...` is code too.
-    if rel.startswith(WORKTREES_REL):
-        rest = rel[len(WORKTREES_REL) :].split("/", 1)
-        return len(rest) == 2 and bool(rest[0]) and _is_code_rel(rest[1])
+    for kernel in (False, True):
+        try:
+            folded = _infra_rel(path, root, kernel=kernel)
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if _is_code_rel(folded) or _is_code_rel(_strip_worktree(folded) or ""):
+            return True
     return False
 
 
+def _strip_worktree_plain(rel: str) -> str | None:
+    """Unfolded `.claude/worktrees/<name>/rest` -> `rest`."""
+    if not rel.startswith(WORKTREES_REL):
+        return None
+    rest = rel[len(WORKTREES_REL) :].split("/", 1)
+    return rest[1] if len(rest) == 2 and rest[0] and rest[1] else None
+
+
 def _is_code_rel(rel: str) -> bool:
+    if not rel:
+        return False
+    rel = _fold(rel)
     if rel in ("src", "apps", "packages", "lib", "app"):
         return True
-    return any(rel == p.rstrip("/") or rel.startswith(p) for p in CODE_PREFIXES)
+    return any(
+        rel == _fold(p.rstrip("/")) or rel.startswith(_fold(p)) for p in CODE_PREFIXES
+    )
 
 
 def can_write_code(gate: dict[str, Any]) -> bool:
