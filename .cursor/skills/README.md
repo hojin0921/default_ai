@@ -15,7 +15,7 @@
 | Skill | 언제 |
 |-------|------|
 | `project-kickoff` | 질문 → 전체 설계 합의 → docs → Phase Plan, 구현 금지 · 기획+설계 관점 |
-| `delivery-phase` | Phase마다 6단계 진행 · 단계별 전문 에이전트 spawn |
+| `delivery-phase` | 크기별 단계 (Large만 6단계) · 단계별 전문 에이전트 spawn |
 | `phase-gate` | `gate.json` / `gate.sh` — 채팅 선택 후 대행 |
 
 ## 역할 (시니어 에이전트)

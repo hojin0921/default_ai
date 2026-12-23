@@ -1,7 +1,7 @@
 # Product
 
 이 저장소는 앱이 아니라 **AI와 같이 개발하기 위한 프로토콜 템플릿**이다.  
-사람은 Cursor, Claude Code, Codex, Antigravity 중 어디서 열어도 **같은 킥오프·6단계·게이트**로 일한다.  
+사람은 Cursor, Claude Code, Codex, Antigravity 중 어디서 열어도 **같은 킥오프·크기별 단계·게이트**로 일한다. 일상 작업 기본은 Small/Medium이고, 6단계는 Large만 탄다.  
 프로젝트를 만들 때 기획·설계·디자인·개발·QA **본문은 각각 전문 에이전트**가 쓰고, 사람은 **채팅 하나**에서 승인한다.
 
 ## Problem / Users
@@ -14,7 +14,7 @@
 - 전문 에이전트 여섯: **기획 / 설계 / 디자인 / 개발 / QA / 보안**
 - 오케스트레이터는 **단계 전환과 게이트만**. 기획·설계·디자인·코드·검수 본문은 해당 에이전트만 쓴다
 - Cursor, Claude Code, Codex, Antigravity에서 **사람 경험은 같게** (한 창, 같은 단계, 같은 승인)
-- 킥오프 K1–K4, Delivery 6단계, `./scripts/gate.sh` + 채팅 선택(카드 또는 번호)은 **유지**
+- 킥오프 K1–K4, Large Delivery 6단계, `./scripts/gate.sh` + 채팅 선택(카드 또는 번호)은 **유지**. 일상 작업 기본은 Small/Medium. 크기와 무관하게 Quality bar·테스트·직접 확인은 유지
 - 화면이 있는 Phase는 Plan에서 **디자인 에이전트 필수**. gate enabled 시 Delivery 단계마다 `approve-explore` / `approve-document` / `approve-plan-body` / `approve-design-spec`(UI) / `approve-verify` 없이 advance·코드·커밋 훅 차단
 - 클론·폴더 복사 후 `install-hooks` 한 번 (훅 설치·병합). 새 프로젝트는 `new-project` 스크립트가 복사·병합·훅 설치까지. 스킬은 심볼릭 링크 없이 실파일
 - 기존과 같이 워크플로·역할 **Skill 9개**가 도구별 경로에 있다 (Quality bar 원본)

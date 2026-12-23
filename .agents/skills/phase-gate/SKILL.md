@@ -1,7 +1,7 @@
 ---
 name: phase-gate
 description: >-
-  Explains the phase gate (.cursor/gate.json and scripts/gate.sh). Prefer
+  Explains the phase gate (.git/phase-gate.json mirror, view .cursor/gate.json, scripts/gate.sh). Prefer
   AskQuestion (or host equivalent) when available; else Korean numbered text.
   Agent may run mutating gate.sh only after an explicit choice. Use when the
   user mentions gate, approve-plan, approve-design, kickoff, allow-commit,
@@ -12,7 +12,7 @@ description: >-
 
 ## Model
 
-Source of truth: `.cursor/gate.json`
+Source of truth: `.git/phase-gate.json` (mirror). `.cursor/gate.json` is an untracked view of the same state. Outside a git repo, `gate.json` alone is used.
 
 | Field | Meaning |
 |-------|---------|
@@ -166,7 +166,7 @@ AskQuestion prompt: `Phase N 리뷰 결과를 보고 어떻게 할까요?`
      - **Cursor:** Deeplink from handoff (click → new Chat, confirm send). `sessionStart` hook injects summary.
      - **Claude Code:** New session or `/clear` → `SessionStart` hook (`.claude/settings.json`) injects summary; or paste Start prompt.
      - **Codex / Antigravity:** New Agent chat → paste Start prompt; agent reads handoff per `AGENTS.md` on first turn if no hook.
-   - Then **stop** — do not start Explore in this chat unless the human asks to continue here.  
+   - 새 Chat은 **권장**(토큰 절약). 사람이 같은 채팅에서 이어가겠다고 하면 Explore를 이 채팅에서 계속한다. 선택이 없으면 새 Chat handoff를 보여 준 뒤 이 채팅에서 Explore를 시작하지 않는다.
 1. (마지막 Phase이면) 이 Phase는 통과. 전체 개발을 마무리해 주세요  
    → do **not** run `next-phase`. Keep **실행 가이드** and **역할 기여** in the reply (or repeat them).  
 2. 아직 문제 있어요. 같은 Phase에서 고쳐 주세요  
@@ -223,7 +223,7 @@ python scripts/_gate_cli.py approve-plan
 
 ## Agent rules
 
-- Never edit `.cursor/gate.json` directly (Write/StrReplace/Delete or shell redirect).
+- Never edit `.cursor/gate.json` or `.git/phase-gate.json` directly (Write/StrReplace/Delete or shell redirect).
 - Mutating `gate.sh` only after explicit human choice this turn (AskQuestion
   answer, numbered reply, or human already ran the CLI).
 - Do not advance on vague “proceed / approve somehow” without a clear selection.

@@ -16,7 +16,7 @@ Human(목표·채팅 승인·사용자 테스트)
 |----|------|------|
 | Rules | `AGENTS.md`, `.cursor/rules/` | AI 행동 |
 | Skills | `.cursor/skills/` · `.claude/skills/` · `.agents/skills/` (내용 동일) | 킥오프·Phase·gate + **시니어 역할** |
-| Hooks | `.cursor/hooks.json`, `.claude/settings.json` (Claude Code PreToolUse) | 구현/커밋 차단 · `gate.json` 직접 수정 차단 |
+| Hooks | `.cursor/hooks.json`, `.claude/settings.json`, `.codex/hooks.json`, `.agents/hooks.json` | 구현/커밋 차단 · 게이트 파일 직접 수정 차단 |
 | Docs | `docs/` | 프로젝트 지식 |
 | Plans | `.cursor/plans/` | 전체 Plan + Phase 상세 |
 | Tests | AI Verify + User Test Guide + 실행 가이드 | 검증·실행 |
@@ -34,12 +34,12 @@ Plugins에 해당하는 것: **이 레포 전체를 템플릿으로 복사**하�
 K1 질문 → K2 전체 설계 합의 → K3 docs → K4 Phase Plan
   → Human Review (채팅 선택 → gate approve-plan)
   → Phase N: Explore → Document → Plan (+ UI면 senior-design) → (채팅 승인 + approve-design-spec if UI)
-             → Implement (senior-dev) → Verify (senior-qa ∥ senior-security 1차 병렬 → 이중·최종 재점검) → Review
+             → Implement (senior-dev) → Verify (senior-qa ∥ senior-security 1차 병렬 → 1차→최종 재점검) → Review
              → (마지막 Phase Review: senior-security branch 전체) → Human Verify
   → 다음 Phase …
 ```
 
-Small은 Implement→Verify만(에이전트 없음). Medium은 Explore 후 짧은 Plan, 보안 1회. 기준: `delivery-phase` § Task size.
+**기본은 Small/Medium.** Small은 Implement→Verify만(에이전트 없음). Medium은 Explore 후 짧은 Plan, 보안 1회. 기준: `delivery-phase` § Task size.
 Phase 0 = bootstrap (제품 없이 docs만). 제품 설명이면 킥오프 K1부터. Delivery Phase는 1부터, Large는 6단계 필수.
 
 ## 디렉터리

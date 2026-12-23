@@ -39,18 +39,17 @@ description: >-
 | Round | When | Skip when |
 |-------|------|-----------|
 | **1차** | Always first | — |
-| **2차** | Only if **1차 `통과`** (confirmation) | 1차 `보류` |
 | **재점검** | After **`senior-dev`** security fix | — |
-| **최종 재점검** | Always last before `approve-verify` / Human Verify | Never skip on code Phases |
+| **최종 재점검** | Always last before `approve-verify` / Human Verify | Never skip on Large code Phases |
 
 **Paths (user-facing):**
 
 - **A · 1차 보류:** 1차 → (fix) → 재점검 → 통과 → **최종 재점검** → 통과  
-- **B · 1차 통과:** 1차 → **2차** → 통과 → **최종 재점검** → 통과  
+- **B · 1차 통과:** 1차 → **최종 재점검** → 통과  
 
-On **재점검** / **최종 재점검**, re-check prior Critical/High locations from the last findings table.
+On **재점검** / **최종 재점검**, re-scan the **same full scope** and re-check prior Critical/High locations. **최종 재점검** is an independent pass: do not paste the 1차 table or write “1차와 동일, 통과” without a new findings table.
 
-The rounds above are for **Large** tasks. **Small/Medium** (see `delivery-phase` § Task size): one scan (`1차`) only; if `보류`, one `재점검` after the fix. No `2차` / `최종 재점검`.
+The rounds above are for **Large** tasks. **Small/Medium** (see `delivery-phase` § Task size): one scan (`1차`) only; if `보류`, one `재점검` after the fix. No **최종 재점검**.
 
 ## Quality bar
 
@@ -74,7 +73,7 @@ Fail: "보안 확인했습니다" with no table, vague "취약할 수 있음", i
 
 ## Outputs
 
-- **`## 보안 점검 시작`** — **차수** (`1차` | `2차` | `재점검` | `최종 재점검`) + scope after `역할: 시니어 보안`
+- **`## 보안 점검 시작`** — **차수** (`1차` | `재점검` | `최종 재점검`) + scope after `역할: 시니어 보안`
 - **`## 보안 점검 완료`** — same **차수** + findings table + verdict
 - **Scope note** — which diff was reviewed (Phase paths or branch-wide)
 - **Open risks** — Medium/Low accepted for this Phase, or explicit gaps ("auth not implemented yet — tracked in Phase 3")
@@ -110,10 +109,10 @@ Synthesize its output into **your** Quality bar table and verdict. You remain `�
 
 ## With delivery-phase
 
-Orchestrator runs **dual + final re-scan** before Verify approval:
+Orchestrator runs **1차 → 최종 재점검** before Verify approval:
 
 - **A:** 1차 보류 → dev fix → 재점검 → 통과 → **최종 재점검** → 통과  
-- **B:** 1차 통과 → 2차 → 통과 → **최종 재점검** → 통과  
+- **B:** 1차 통과 → **최종 재점검** → 통과  
 
 Never `approve-verify` / Human Verify until **최종 재점검 `통과`**.  
 When launched as a subagent (or Isolation Pass), you are **not** the orchestrator.

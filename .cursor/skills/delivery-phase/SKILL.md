@@ -21,7 +21,7 @@ You are the **orchestrator**. Do **not** write specialist artifacts yourself (Sm
 
 ### Task size (먼저 판정 · 원문은 여기)
 
-작업을 시작하는 첫 응답에 `크기: Small | Medium | Large — <이유 한 줄>`을 쓴다. 사람이 바꾸면 그 크기를 따른다. 아래 표가 크기별 단계·에이전트·보안·승인의 **유일한 기준**이다. 다른 문서(AGENTS.md, CLAUDE.md, guide.md 등)는 이 표를 요약만 한다.
+작업을 시작하는 첫 응답에 `크기: Small | Medium | Large — <이유 한 줄>`을 쓴다. 사람이 바꾸면 그 크기를 따른다. **기본은 Small/Medium.** 버그 수정·파일 몇 개 변경은 Small, 기능 하나는 Medium. 새 제품·필수 기능 목록·여러 Phase·스키마/auth/아키텍처만 Large. **애매하면 한 단계 위.** 속도를 위해 크기를 낮추지 않는다. 아래 표가 크기별 단계·에이전트·보안·승인의 **유일한 기준**이다. 다른 문서(AGENTS.md, CLAUDE.md, guide.md 등)는 이 표를 요약만 한다.
 
 | | **Small** | **Medium** | **Large** (킥오프·Phase Plan) |
 |---|---|---|---|
@@ -29,17 +29,18 @@ You are the **orchestrator**. Do **not** write specialist artifacts yourself (Sm
 | 단계 | Implement → Verify | Explore(짧게) → Plan(짧게) → Implement → Verify | 6단계 전부 (아래 Role map) |
 | 에이전트 | spawn 없음. 오케스트레이터가 `senior-dev` → `senior-qa` Skill 기준으로 직접 수행 | `senior-architect`(Explore+짧은 Plan) → (UI면 `senior-design` 짧은 스펙) → `senior-dev` → `senior-qa` ∥ `senior-security` **병렬** | Role map 그대로 |
 | PM 설계 검수 | 없음 | 없음 (사람이 Plan 확인) | 필수 |
-| 보안 | 보안 민감 변경(auth·secret·입력 처리·파일/쉘·dependency·설정)일 때만 `senior-security` **1회** | `senior-security` **1회**. 보류면 `senior-dev` 수정 → 재점검 1회 | 이중·최종 재점검 (§ Security review) |
+| 보안 | 보안 민감 변경(auth·secret·입력 처리·파일/쉘·dependency·설정)일 때만 `senior-security` **1회** | `senior-security` **1회**. 보류면 `senior-dev` 수정 → 재점검 1회 | 1차 → 최종 재점검. 보류면 수정·재점검 후 최종. **2차 확인 스캔 없음** (§ Security review) |
 | Review 단계 | 없음 | 없음 | 있음 |
 | 사람 승인 | 결과 확인 1회 | Plan 1회 + 결과 확인 1회 | approve-* 전부 |
 | gate | `off` 권장 | `off` 권장 | `on` |
 
 - **승격:** 작업 중 기준을 넘으면(파일 수 초과, auth·스키마 변경 발견 등) 멈추고 `크기 올림: Small → Medium — <이유>`를 알린 뒤 사람이 고르게 한다. 몰래 키우거나 줄이지 않는다.
-- **공통 유지:** Stack pick(첫 앱 코드 전), 관련 테스트 실행, 직접 확인 가이드, secret 금지는 크기와 무관하게 지킨다.
+- **품질 바닥:** 크기와 무관하게 해당 `senior-*` **Quality bar**를 지킨다. Small은 spawn만 생략하고, `senior-dev` → `senior-qa` 기준으로 구현·검증한다. Medium UI는 `senior-design` 짧은 스펙 없이 시각을 만들지 않는다. Small이 레이아웃·색·컴포넌트를 바꾸면 Medium으로 올린다.
+- **공통 유지:** Stack pick(첫 앱 코드 전), 관련 테스트 실행, 직접 확인 가이드, secret 금지는 크기와 무관하게 지킨다. 테스트 실패를 무시·삭제·우회하지 않는다.
 - gate `on`이면 크기와 무관하게 approve-* 훅이 적용된다. Small/Medium을 빠르게 하려면 사람이 `gate.sh off`를 고른다.
-- Small/Medium의 직접 확인 가이드는 짧게(실행·확인·기대 3줄)도 된다.
+- Small/Medium의 직접 확인 가이드는 짧게(실행·확인·기대 3줄)도 된다. 관찰 가능한 기대 결과는 남긴다.
 
-이하 Role map·Explore design review·Security review 이중·최종 재점검·Specialist gate map은 **Large** 기준이다.
+이하 Role map·Explore design review·Security review(1차→최종 재점검)·Specialist gate map은 **Large** 기준이다.
 
 ### Role map (launch this agent)
 
@@ -61,7 +62,7 @@ You are the **orchestrator**. Do **not** write specialist artifacts yourself (Sm
    - **Codex:** spawn `.codex/agents/<name>`
    - **Antigravity:** `invoke_subagent` (`.agents/agents/<name>.md`)
 3. **입력 패키지** (자식은 대화 이력이 없음): current step, In/Out, paths to related docs/plans, previous specialist artifacts, **Stack (Frontend / Backend / Database)** when implementing. No `.env` secrets.  
-   For **`senior-security`**: add **scope** + **round** (`1차` | `2차` | `재점검` | `최종 재점검`) + prior findings when re-scanning. Phase diff at Verify; branch at last Review.
+   For **`senior-security`**: add **scope** + **round** (`1차` | `재점검` | `최종 재점검`) + prior findings when re-scanning. Phase diff at Verify; branch at last Review. Large에서 1차 `통과`면 2차 확인 스캔 없이 **최종 재점검**으로 간다.
 4. If spawn API is missing: **Isolation Pass** — `▶ 전문 에이전트 시작: 시니어 ○○` then follow **only** that skill, then `▶ 전문 에이전트 종료`. Do not mix other roles in that block.
 5. After specialists return: 한눈 그림 (when required), 지금 볼 곳, AskQuestion. Mutating `gate.sh` only after an explicit human choice this turn.
 
@@ -80,7 +81,7 @@ Fail: writing plan body, visual spec, app code, or UTG as the orchestrator witho
 | **UI 시각 스펙** (레이아웃·타이포·색·컴포넌트·상태) | **`senior-design`** (UI Phase **필수**) | **금지** |
 | 앱 코드·CSS·컴포넌트 구현 | `senior-dev` | 금지 |
 | 테스트·직접 확인 가이드 | `senior-qa` | 금지 |
-| **보안 점검·재점검** (1차→2차 또는 재점검→최종 재점검) | **`senior-security`** (코드 Phase **필수**) | **금지** |
+| **보안 점검·재점검** (1차→최종, 보류면 재점검→최종) | **`senior-security`** (코드 Phase **필수**) | **금지** |
 | **보안 수정** (Verify 보류 findings) | `senior-dev` | 금지 |
 | Verify/Review 아키텍처 점검 | `senior-architect` | 금지 |
 
@@ -131,14 +132,14 @@ flowchart TB
 ### Security review (required · `senior-security`)
 
 코드·설정이 바뀐 Delivery Phase마다 **시니어 보안**이 점검한다. 오케스트레이터가 대신 쓰면 **실패**.  
-**(Large)** **`approve-verify` / Human Verify 전** 아래 **이중·최종 재점검**을 **끝까지** 거쳐 **최종 재점검 통과**해야 한다. 1차만 통과하고 끝내면 **실패**.
+**(Large)** **`approve-verify` / Human Verify 전** 1차 이후 **최종 재점검 통과**해야 한다. 1차만 통과하고 최종 재점검을 빼면 **실패**. 1차 `통과` 뒤 같은 범위 **2차 확인 스캔은 하지 않는다**.
 
 | 시점 | Diff scope | Skip |
 |------|------------|------|
 | **5 Verify** (매 코드 Phase) | Phase diff | docs-only · 코드·설정 변경 없음 |
 | **6 Review** (마지막 Phase) | branch 전체 | 앱 코드 없을 때만 |
 
-#### 이중·최종 재점검 (Large 필수 · 두 경로)
+#### 1차 → 최종 재점검 (Large 필수 · 두 경로)
 
 ```mermaid
 flowchart TB
@@ -149,10 +150,7 @@ flowchart TB
   RR --> VR{재점검 verdict}
   VR -->|보류| FIX
   VR -->|통과| FINAL[최종 재점검]
-  V1 -->|통과| R2[2차 점검]
-  R2 --> V2{2차 verdict}
-  V2 -->|보류| FIX
-  V2 -->|통과| FINAL
+  V1 -->|통과| FINAL
   FINAL --> VF{최종 재점검 verdict}
   VF -->|보류| FIX
   VF -->|통과| OK[직접 확인 가이드 · approve-verify]
@@ -161,15 +159,14 @@ flowchart TB
 | 경로 | 흐름 |
 |------|------|
 | **A · 1차 보류** | 점검 → (보류) 수정 → 재점검 → 통과 → **최종 재점검** → 통과 |
-| **B · 1차 통과** | 점검 → **2차 점검** → 통과 → **최종 재점검** → 통과 |
+| **B · 1차 통과** | 점검 → **최종 재점검** → 통과 |
 
-- **1차 점검:** always first `senior-security` scan. `senior-qa`와 **병렬**로 띄운다. QA fix-forward로 코드가 바뀌면 그다음 차수(2차 또는 재점검)와 최종 재점검은 **바뀐 diff**를 본다.
-- **2차 점검:** **1차 `통과`일 때만**. same scope. 1차 `보류`면 2차 **건너뛰고** 수정 → 재점검.
+- **1차 점검:** always first `senior-security` scan. `senior-qa`와 **병렬**로 띄운다. QA fix-forward로 코드가 바뀌면 재점검·최종 재점검은 **바뀐 diff**를 본다.
 - **재점검:** `senior-dev`가 보류 findings 수정 **후**. same scope. **`통과`까지** 반복. 수정 루프 **최대 2회** 후에도 보류면 사람 선택.
-- **최종 재점검:** **항상 마지막**. 2차 통과 또는 재점검 통과 **이후**. **`통과` 전** `approve-verify` / Human Verify **금지**.
+- **최종 재점검:** **항상 마지막**. 1차 통과 또는 재점검 통과 **이후**. same scope를 **처음부터 다시** 스캔한다. 1차 findings 표를 복사하거나 한 줄 확인으로 끝내지 않는다. Quality bar는 1차와 같다. **`통과` 전** `approve-verify` / Human Verify **금지**.
 
 **Verify (출력 순서 기준):** QA ∥ 보안 1차(병렬) → 보안 라운드 이어서(A 또는 B) → **최종 재점검 통과** → (마지막 Phase면 실행 가이드·역할 기여) → 직접 확인 가이드 → 선택 UI. Medium은 QA ∥ 보안 **1회** → 직접 확인 가이드.  
-**Review (마지막 Phase):** QA → 설계 → **동일 이중·최종 재점검** (branch scope) → Human Verify.
+**Review (마지막 Phase):** QA → 설계 → **동일 1차→최종 재점검** (branch scope) → Human Verify.
 
 **보안 수정:** `senior-dev` — findings Location + Recommendation만. Verify 안에서 수정·재점검.
 
@@ -181,7 +178,7 @@ flowchart TB
 ## 보안 점검 시작
 - 담당: 시니어 보안 (`senior-security`)
 - Phase: N · Verify | Review (마지막)
-- 차수: 1차 | 2차 | 재점검 | 최종 재점검
+- 차수: 1차 | 재점검 | 최종 재점검
 - 범위: Phase diff | branch 전체
 - 상태: 점검 중입니다.
 ```
@@ -197,7 +194,7 @@ flowchart TB
 - **생략:** `## 보안 점검 생략` + 이유
 - 라운드 끝: **`## 보안 점검 완료`** + **차수** + findings + verdict
 
-이중·최종 재점검은 **Large만**. Small/Medium 보안 횟수는 § Task size 표.
+1차→최종 재점검은 **Large만**. Small/Medium 보안 횟수는 § Task size 표.
 
 ### Specialist gate map (enabled · Delivery Phase)
 
@@ -212,7 +209,7 @@ flowchart TB
 
 **통과(Verify):** `approve-verify` → `allow-commit` → `advance review` (순서). `verify_approved` 없으면 커밋 훅 차단.
 
-**next-phase / approve-plan:** Phase delivery flags 전부 리셋. Both write **`.cursor/handoff.md`**. After `next-phase`, show **## 새 Chat handoff** (Start prompt + host line: Cursor Deeplink / Claude SessionStart / Codex·Antigravity paste) and **stop** unless human continues in this chat.
+**next-phase / approve-plan:** Phase delivery flags 전부 리셋. Both write **`.cursor/handoff.md`**. After `next-phase`, show **## 새 Chat handoff** (Start prompt + host line: Cursor Deeplink / Claude SessionStart / Codex·Antigravity paste). 새 Chat은 **권장**(토큰 절약). 사람이 같은 채팅에서 이어가겠다고 하면 그 채팅에서 계속한다.
 
 ### Explicit role override
 
@@ -288,7 +285,7 @@ The primary `senior-*` skill’s **Quality bar** is mandatory. Generic adjective
 4. **Implement** — Launch **`senior-dev`** only. If UI Phase, dev must follow **`senior-design`** spec path from Plan.  
    If Stack is 미정/empty, **Stack pick first** (no app code). Then minimal changes in the **chosen** Frontend / Backend / Database only. Do not switch stack.  
    If the product is now runnable, put **실행 가이드** in the chat (준비 / 실행 / 접속) and fill `README.md` Setup + `docs/development.md` from evidence (no guessed commands). If there is nothing to run, say so in one line.
-5. **Verify** — Launch **`senior-qa`** ∥ (code Phase) **`senior-security` 1차** in **parallel**. Then (Large) **이중·최종 재점검** (§ Security review; Small/Medium은 § Task size 횟수): 1차 → (통과→2차 | 보류→`senior-dev`→재점검) → **최종 재점검 통과** 필수.  
+5. **Verify** — Launch **`senior-qa`** ∥ (code Phase) **`senior-security` 1차** in **parallel**. Then (Large) **1차→최종 재점검** (§ Security review; Small/Medium은 § Task size 횟수): 1차 → (통과→최종 | 보류→`senior-dev`→재점검→최종). **최종 재점검 통과** 필수.
    Only after the last required security round passes (Large: **최종 재점검 `통과`**; Small/Medium: § Task size): 직접 확인 가이드 → decision UI. Never `approve-verify` before that.
 
    If this is the **last** Delivery Phase (no later Phase in the Plan), put **실행 가이드** then **역할 기여** *before* 직접 확인 가이드.  
@@ -329,7 +326,7 @@ The primary `senior-*` skill’s **Quality bar** is mandatory. Generic adjective
    Docs-only: `Phase N을 직접 확인해 보신 결과는 어떤가요?`  
    Option labels must not mention 커밋. Humans `git commit` themselves after picking 통과 (`allow-commit` behind the scenes).
 6. **Review** — Launch **`senior-qa`** then **`senior-architect`**.  
-   **Last Phase:** **이중·최종 재점검** (branch scope, same A/B paths) → **최종 재점검 통과** → Human Verify.  
+   **Last Phase:** **1차→최종 재점검** (branch scope, same A/B paths) → **최종 재점검 통과** → Human Verify.  
    Stop for Human Verify. Fill this Phase’s **역할 기여** bullets in the Plan (what this role actually produced). On the last Phase, compile the whole-project table in chat and in the Plan.
 
 ### After each step
@@ -337,10 +334,10 @@ The primary `senior-*` skill’s **Quality bar** is mandatory. Generic adjective
 Every reply for this Phase work must include the line `역할: 시니어 ○○` (launched specialist, or orchestrator naming whom it launched).  
 Report: what changed, and a **decision UI** for the next human choice when the gate is enabled (or when approval is required). Prefer **`AskQuestion`** (or host equivalent) with Korean options from `guide.md` §4; if unavailable, use numbered Korean text. When the choice is “approve this design/docs/plan”, show a small **Mermaid 한눈 그림**, then **지금 볼 곳** (채팅 안 그림 + 에디터에서 열 실제 경로). After Explore/Document, show the step’s **한눈 그림**. After Implement, show **실행 가이드** if runnable. After Verify, show **직접 확인 가이드** first (and **실행 가이드** then **역할 기여** first if this is the last Phase). Do not advance the gate without an explicit choice this turn.
 
-### Gate (when `.cursor/gate.json` enabled)
+### Gate (when the phase gate is enabled)
 
-- Source of truth is `gate.json`, not plan Status markdown.
-- Never edit `gate.json` directly.
+- Source of truth is the `.git/phase-gate.json` mirror (`gate.json` is the view), not plan Status markdown.
+- Never edit `gate.json` or the mirror directly.
 - After an explicit human chat choice, run the matching `./scripts/gate.sh` command; otherwise re-offer the menu (terminal CLI is equivalent).
 - **Per-step flags:** `explore_approved`, `document_approved`, `plan_body_approved`, `design_spec_approved` (if UI), `verify_approved`. See **Specialist gate map** above.
 - Code writes require `plan_approved`, step `implement` or `verify` (before `approve-verify`), and for **implement**: `plan_body_approved` + (`design_spec_approved` if `phase_has_ui`). After `approve-verify`, code writes are **blocked** (verify·review·human_verify). To fix code: `advance implement` (resets `verify_approved`·`allow_commit`) → Verify again.

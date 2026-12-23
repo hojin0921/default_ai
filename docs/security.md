@@ -21,12 +21,12 @@
 - 스킬 파일이 세 경로에 복제된다. 내용에 secret을 넣으면 유출면이 세 배가 되므로 스킬에는 비밀을 두지 않는다.
 - 전문 에이전트 정의(`.cursor/agents/` 등)에도 secret을 넣지 않는다. 오케스트레이터가 자식에게 넘기는 입력 패키지에 `.env` 실제 값을 넣지 않는다.
 - 전문 에이전트도 `.cursor/gate.json`을 직접 수정하지 않는다. mutating `gate.sh`는 사람 선택 후 오케스트레이터만.
-- 쓰기 차단 훅은 Cursor(`.cursor/hooks.json`)와 Claude Code(`.claude/settings.json` PreToolUse)만 있다. Codex·Antigravity에서 구현 전 코드 쓰기는 규칙 + 사람 승인 + git pre-commit에 의존한다.
+- 쓰기 차단 훅은 Cursor, Claude Code, Codex(`.codex/hooks.json`, `/hooks` 신뢰 필요), Antigravity(`.agents/hooks.json`)에 있다. git pre-commit은 도구와 관계없이 커밋을 잠근다. Codex `apply_patch` deny가 호스트 버그로 무시되는 환경에서는 pre-commit이 마지막 잠금이다.
 
 ## Agent workflow
 
 - **설계 (`senior-architect`):** K2/K3·Explore에서 threat model·auth/PII **설계** 수준
-- **보안 (`senior-security`):** Verify·마지막 Review — **1차 → (2차 | 재점검) → 최종 재점검** (A/B 경로). **`approve-verify` / Human Verify는 최종 재점검 `통과` 후만**
+- **보안 (`senior-security`):** Verify·마지막 Review — **1차 → (통과면 최종 재점검 | 보류면 재점검 후 최종 재점검)** (A/B 경로). 1차 통과 뒤 2차 확인 스캔은 하지 않는다. **최종 재점검**은 같은 범위를 처음부터 다시 스캔하며, 1차 표를 복사해 끝내지 않는다. **`approve-verify` / Human Verify는 최종 재점검 `통과` 후만**
 - 점검·수정·재점검마다 **`## 보안 점검 시작`** / **`## 보안 수정 시작`** / **`## 보안 점검 완료`** (차수 표기). 침묵 금지
 - Cursor에서는 `senior-security`가 필요 시 내장 `security-review` 서브에이전트를 보조로 쓸 수 있음. 사람에게 보이는 역할은 **시니어 보안**
 

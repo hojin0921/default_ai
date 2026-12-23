@@ -206,6 +206,6 @@ flowchart LR
 
 ## Status
 
-**Approved** | Draft | In Progress (Phase 2 · Verify 통과) | Done
+**Approved** | Draft | In Progress | Done (이후 커밋에서 보안 역할·훅이 이어짐. Human Verify 체크는 당시 기록)
 
-<!-- 강제 검사 진실 원천은 Status가 아니라 .cursor/gate.json (채팅 선택→./scripts/gate.sh) -->
+<!-- 강제 검사 진실 원천은 Status가 아니라 .git/phase-gate.json 미러 (채팅 선택→./scripts/gate.sh) -->

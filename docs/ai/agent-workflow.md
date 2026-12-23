@@ -48,7 +48,7 @@
 | 2 Document | 설계 또는 기획 (문서 성격) |
 | 3 Plan | 기획 → (UI면) 디자인 |
 | 4 Implement | 개발 (디자인 스펙 준수) |
-| 5 Verify | QA ∥ (코드 Phase) 보안 1차 병렬 → (Large) 이중·최종 재점검 · (Medium) 1회 |
+| 5 Verify | QA ∥ (코드 Phase) 보안 1차 병렬 → (Large) 1차→최종 재점검 · (Medium) 1회 |
 | 6 Review | QA → 설계 → (마지막 Phase) 보안 |
 
 킥오프: K1 **기획**, K2 **기획 → 설계 → (UI면) 디자인**, K3 **기획 → 설계**, K4 **기획 → 설계**.  
@@ -117,7 +117,7 @@
 **K1 질문**
 
 한 메시지에 질문 **하나**. 「제안해」 옵션. 답을 받은 뒤 다음 질문. 목록 덤프 금지.  
-흐린 답은 같은 주제로 후속(최대 2). 체크리스트(누구 / 성공 / 지금·나중 / 화면 / 빈·에러 / 데이터 / Out)를 메운 뒤에만 이해 요약.  
+첫 프롬프트·§3-0에 **구체적으로** 나온 칸은 건너뛴다. 빈·흐린 칸만 묻는다. 흐린 답은 같은 주제로 후속(최대 2). 체크리스트(누구 / 성공 / 지금·나중 / 화면 / 빈·에러 / 데이터 / Out)를 메운 뒤에만 이해 요약.  
 프론트·백·DB 언어는 여기가 아니라 **구현 직전** 번호 선택.
 
 **K1 질문 라운드 후 (이해 요약)**
@@ -211,8 +211,7 @@ AskQuestion: `Phase N을 직접 플레이해 보신 결과는 어떤가요?`
 | Deeplink | `./scripts/gate.sh handoff-url` |
 | Small로 해제 | `./scripts/gate.sh off` |
 
-강제 검사 원천은 Plan Status가 아니라 `.cursor/gate.json`.
-(원본은 `.git/phase-gate.json` 미러, `gate.json`은 보기용·git 미추적. 게이트 on 동안 게이트 도구 파일 수정 금지 → `gate.sh off` 후.)
+강제 검사 원천은 Plan Status가 아니라 `.git/phase-gate.json` 미러다. `.cursor/gate.json`은 보기용·git 미추적. 게이트 on 동안 게이트 도구 파일 수정 금지 → `gate.sh off` 후.
 
 ## 프로젝트 킥오프
 
@@ -329,7 +328,7 @@ AI 결과·보안 점검 결과·직접 확인 가이드(실행·확인·기대)
 
 - ❌ 프로젝트 전체 / docs 전부 읽기
 - ✅ 현재 Phase·현재 단계 관련만
-- **Phase 경계:** `next-phase` / `approve-plan` → `.cursor/handoff.md`. **Cursor:** Deeplink + `sessionStart`. **Claude Code:** `SessionStart` (`.claude/settings.json`). **Codex·Antigravity:** Start prompt + `AGENTS.md` handoff 규칙. 같은 채팅 이어가기는 Start prompt 붙여넣기.
+- **Phase 경계:** `next-phase` / `approve-plan` → `.cursor/handoff.md`. 새 Chat은 **권장**(토큰 절약). **Cursor:** Deeplink + `sessionStart`. **Claude Code:** `SessionStart` (`.claude/settings.json`). **Codex·Antigravity:** Start prompt + `AGENTS.md` handoff 규칙. 같은 채팅 이어가기는 Start prompt 붙여넣기.
 - 수동: `./scripts/gate.sh handoff` · `./scripts/gate.sh handoff-url`
 
 ## Phase 0 (조건부)
@@ -348,7 +347,7 @@ docs 초안 + README 개요. 필요 시 전용 rules.
 
 - 프로젝트 설명만 받고 질문·설계 합의 없이 바로 Phase Plan
 - 전체 Plan만 승인받고 Phase 1에서 Explore/Document/Plan 없이 바로 구현
-- Phase 6단계 중 일부를 건너뜀
+- Large Phase 6단계 중 일부를 건너뜀
 - 사용자 검수 전 다음 Phase Explore 시작
 - 직접 확인 가이드 없이 “직접 플레이해 보세요 / 테스트해달라”만 요청
 - 실행 가능한데 실행 가이드(켜는 법) 없이 “구현 완료”만 보고

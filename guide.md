@@ -1,7 +1,7 @@
 # 템플릿 사용 가이드
 
 이 저장소는 **앱 스캐폴드가 아니라** AI와 같이 개발하기 위한 **프로토콜 템플릿**이다.  
-Cursor, Claude Code, Codex, Antigravity에서 같은 킥오프·6단계·게이트로 일한다.  
+Cursor, Claude Code, Codex, Antigravity에서 같은 킥오프·크기별 단계·게이트로 일한다. 일상 작업 기본은 Small/Medium이고, 6단계는 Large만 탄다.  
 Rules · Skills · Hooks · Plans · Gate가 레포에 들어 있다.
 
 상세 프롬프트 모음: [`docs/ai/agent-workflow.md`](docs/ai/agent-workflow.md)  
@@ -58,13 +58,13 @@ flowchart TB
 | **Medium** | Explore → 짧은 Plan → Implement → Verify (에이전트 4개 안팎, 보안 1회, 승인 2회) |
 | **Small** | Implement → Verify (에이전트 없음, 민감 변경일 때만 보안 1회, 승인 1회) |
 
-크기 기준·세부는 `delivery-phase` Skill § Task size. 작업 중 크기가 커지면 AI가 멈추고 올릴지 묻습니다.
+크기 기준·세부는 `delivery-phase` Skill § Task size. **기본은 Small/Medium.** 버그·작은 변경은 Small, 기능 하나는 Medium. 새 제품·필수 기능·여러 Phase만 Large. 애매하면 한 단계 위. 속도를 위해 Quality bar·테스트·직접 확인을 낮추지 않습니다. 작업 중 크기가 커지면 AI가 멈추고 올릴지 묻습니다.
 
 ---
 
-### 0-2. Phase 6단계 + 전문 에이전트
+### 0-2. Phase 6단계 + 전문 에이전트 (Large)
 
-한 Phase 안에서 **건너뛰지 않는** 순서. 사람은 각 결정 지점에서 **채팅 선택**(또는 번호).
+Large Phase 안에서 **건너뛰지 않는** 순서. Small/Medium은 §0-1 크기 표를 따른다. 사람은 각 결정 지점에서 **채팅 선택**(또는 번호).
 
 ```mermaid
 flowchart LR
@@ -101,7 +101,7 @@ flowchart TB
 
 ---
 
-### 0-3. Verify 보안 — 이중·최종 재점검 (Large)
+### 0-3. Verify 보안 — 1차 → 최종 재점검 (Large)
 
 > Small·Medium은 보안 점검 1회(보류면 수정 후 재점검 1회). Small은 보안 민감 변경일 때만. 기준: `delivery-phase` § Task size.
 
@@ -117,10 +117,7 @@ flowchart TB
   RR --> VR{재점검}
   VR -->|보류| FIX
   VR -->|통과| FINAL[최종 재점검]
-  V1 -->|통과 B| R2[2차 점검]
-  R2 --> V2{2차 verdict}
-  V2 -->|보류| FIX
-  V2 -->|통과| FINAL
+  V1 -->|통과 B| FINAL
   FINAL --> VF{최종 재점검}
   VF -->|보류| FIX
   VF -->|통과| UTG[직접 확인 가이드 · approve-verify]
@@ -129,9 +126,9 @@ flowchart TB
 | 경로 | 흐름 |
 |------|------|
 | **A · 1차 보류** | 점검 → 수정 → 재점검 → 통과 → **최종 재점검** → 통과 |
-| **B · 1차 통과** | 점검 → **2차 점검** → 통과 → **최종 재점검** → 통과 |
+| **B · 1차 통과** | 점검 → **최종 재점검** → 통과 |
 
-글 흐름: **QA ∥ 1차 보안 (병렬)** → (보류면 **수정·재점검** \| 통과면 **2차**) → **최종 재점검 통과** → **사람 직접 확인**
+글 흐름: **QA ∥ 1차 보안 (병렬)** → (보류면 **수정·재점검**) → **최종 재점검 통과** → **사람 직접 확인**
 
 **마지막 Phase Review**에서도 **branch 전체** scope로 **동일 A/B + 최종 재점검** 후 Human Verify.
 
@@ -196,8 +193,8 @@ flowchart LR
 
 1. Review 후 메뉴(§4-2 ⑧) **1번(다음 Phase)** → `next-phase` (커밋은 그 전에)
 2. 채팅 **## 새 Chat handoff** 확인 (Start prompt + 도구별 안내)
-3. 위 표대로 **새 세션** → Explore 시작
-4. 같은 채팅 이어가기: Start prompt만 붙여넣기 (토큰 계속 쌓임)
+3. 위 표대로 **새 세션** → Explore 시작 (**권장**, 토큰 절약)
+4. 같은 채팅 이어가기: Start prompt만 붙여넣기 (토큰 계속 쌓임). **필수 아님**
 
 `install-hooks` 실행 시 Cursor·Claude Code handoff 훅 Python 경로가 맞춰집니다. `.cursor/handoff.md`는 gitignore. 상태는 `.cursor/gate.json`.
 
@@ -400,7 +397,7 @@ git init
 | Claude Code | `.claude/skills/` |
 | Codex, Antigravity | `.agents/skills/` |
 
-쓰기 차단 훅: Cursor는 `.cursor/hooks.json`, Claude Code는 `.claude/settings.json` **PreToolUse**(게이트 검사, `scripts/claude_hook.py`) + **SessionStart**(handoff 주입). `install-hooks` 후 **새 Claude Code 세션**부터 적용. Codex·Antigravity는 `AGENTS.md` + gate CLI + git pre-commit.
+쓰기 차단 훅: Cursor `.cursor/hooks.json`, Claude Code `.claude/settings.json`, Codex `.codex/hooks.json` (`/hooks`에서 신뢰), Antigravity `.agents/hooks.json`. `install-hooks`가 네 호스트 훅을 병합한다. git pre-commit은 도구와 관계없이 커밋을 잠근다.
 
 ### 선택 UI가 버튼으로 안 보일 때
 
@@ -448,7 +445,7 @@ AI 응답에 `역할: 시니어 ○○`이 붙는 것이 정상이다. 각 역�
 | Document | 설계 또는 기획 |
 | Plan | 기획 → (UI면) 디자인 |
 | Implement | 개발 (디자인 스펙 준수) |
-| Verify | QA ∥ (코드 Phase) 보안 1차 병렬 → (Large) 이중·최종 재점검 · (Medium) 1회 |
+| Verify | QA ∥ (코드 Phase) 보안 1차 병렬 → (Large) 1차→최종 재점검 · (Medium) 1회 |
 | Review | QA → 설계 → (마지막 Phase) 보안 |
 
 상세 표·산출물: [`docs/ai/agent-workflow.md`](docs/ai/agent-workflow.md) 「역할 Skill」.  
@@ -555,7 +552,7 @@ AI는 킥오프를 시작할 때 이 안내를 먼저 보여 준 뒤, 질문을 
 AI는 먼저 §3-0 시작 가이드를 보여 준 뒤, **질문 하나씩** 한다 (한 메시지에 질문 하나). 모르면 「제안해」를 고르면 된다.  
 답을 받은 다음 질문에 반영한다. 답이 흐리면 **같은 주제로 한 번 더** 묻는다. 6개를 한 번에 나열하지 않는다.  
 질문은 넓은 한두 개가 아니라, 설계에 필요한 구멍을 메운다. 예: 누구용, 성공이 뭔지, 지금 vs 나중, 화면 흐름, 빈 화면·에러, 로그인·데이터, 안 하는 것.  
-첫 설명에 이미 **구체적으로** 나온 것은 건너뛴다. 대략 8–14턴(후속 포함).  
+첫 설명에 이미 **구체적으로** 나온 §3-0 칸은 건너뛴다. 빈·흐린 칸만 묻는다. 첫 설명이 충분하면 질문 없이 이해 요약으로 갈 수 있다.
 프론트·백엔드·DB 언어는 K1에서 묻지 않는다. **구현해 주세요를 고른 뒤**, 코드를 쓰기 전에 번호로 하나씩 고른다.  
 충분히 알면 이해 요약과 **한눈 그림**이 나온 뒤, 설계 초안으로 갈지 묻는다.
 
@@ -580,12 +577,12 @@ AI는 먼저 §3-0 시작 가이드를 보여 준 뒤, **질문 하나씩** 한�
 
 (터미널을 쓰고 싶다면 §4-3 동등 명령 참고.)
 
-### 3-5. Phase마다 6단계
+### 3-5. Phase마다 6단계 (Large)
 
-**전체 그림:** §0 (Phase 6단계 · 보안 A/B · 에이전트).
+**전체 그림:** §0 (Phase 6단계 · 보안 A/B · 에이전트). Small/Medium은 §0-1.
 
 **Phase 개수**는 프로젝트마다 다르다 (Phase 1…N).  
-**각 Phase 안**에서 아래 6단계를 건너뛰지 않는다.
+**Large**에서 **각 Phase 안**의 아래 6단계를 건너뛰지 않는다.
 
 | # | 단계 | 주 역할 | 채팅 예시 | 사람 할 일 |
 |---|------|---------|-----------|------------|
@@ -593,19 +590,19 @@ AI는 먼저 §3-0 시작 가이드를 보여 준 뒤, **질문 하나씩** 한�
 | 2 | Document | 설계/기획 | `이해한 내용을 문서화해` | 그림+docs 확인 |
 | 3 | Plan | 기획 → (UI면) 디자인 | `이 기능을 어떻게 구현할지 계획해` | **한눈 그림**+파일 확인 후 **메뉴에서 선택** |
 | 4 | Implement | 개발 | (승인 후) 스택 미정이면 프론트→백→DB 번호 선택, 그다음 구현 | 실행 가능하면 **실행 가이드**로 켜 보기 |
-| 5 | Verify | QA ∥ (코드) 보안 1차 병렬 → (Large) 이중·최종 재점검 · (Medium) 1회 | `테스트·검증하고 보안도 점검해` | **보안 점검 시작/완료**·결과·**직접 확인 가이드** 후 **메뉴에서 선택** |
+| 5 | Verify | QA ∥ (코드) 보안 1차 병렬 → (Large) 1차→최종 재점검 · (Medium) 1회 | `테스트·검증하고 보안도 점검해` | **보안 점검 시작/완료**·결과·**직접 확인 가이드** 후 **메뉴에서 선택** |
 | 6 | Review | QA+설계 → (마지막) 보안 | `다시 리뷰해` | 검수·(마지막 Phase) **전체 보안** 확인 후 **메뉴에서** 선택 |
 
 Verify 채팅 순서: **QA ∥ 보안 점검 시작** → **보안 점검 완료·결과** (Large는 **최종 재점검 통과**까지) → (마지막 Phase면 **실행 가이드** → **역할 기여**) → **직접 확인 가이드** → 메뉴.
 
-**보안 점검 알림:** 매 **차수**(1차 / 2차 / 재점검 / 최종 재점검)마다 **`## 보안 점검 시작`** → **`## 보안 점검 완료`**. 보류 시 **`## 보안 수정 시작`** 후 재점검.
+**보안 점검 알림:** 매 **차수**(1차 / 재점검 / 최종 재점검)마다 **`## 보안 점검 시작`** → **`## 보안 점검 완료`**. 보류 시 **`## 보안 수정 시작`** 후 재점검.
 
-**이중·최종 재점검 (Large 코드 Phase · Small/Medium은 1회):**
+**1차 → 최종 재점검 (Large 코드 Phase · Small/Medium은 1회):**
 
 | 경로 | 흐름 |
 |------|------|
 | A · 1차 보류 | 점검 → 수정 → 재점검 → 통과 → **최종 재점검** → 통과 |
-| B · 1차 통과 | 점검 → **2차 점검** → 통과 → **최종 재점검** → 통과 |
+| B · 1차 통과 | 점검 → **최종 재점검** → 통과 |
 
 **최종 재점검 통과** 전에는 Verify 메뉴(`approve-verify`)를 고를 수 없다.
 
@@ -620,7 +617,7 @@ Verify 채팅 순서: **QA ∥ 보안 점검 시작** → **보안 점검 완료
 | Document | 설계/기획 | `approve-document` → `advance plan` |
 | Plan | 기획 → (UI) 디자인 | `approve-plan-body` → (UI) `approve-design-spec` → `advance implement` |
 | Implement | 개발 | (Stack pick) → `advance verify` |
-| Verify | QA ∥ (코드) 보안 1차 병렬 → (Large) 이중·최종 재점검 · (Medium) 1회 | `approve-verify` → (통과 시) `allow-commit` → `advance review` |
+| Verify | QA ∥ (코드) 보안 1차 병렬 → (Large) 1차→최종 재점검 · (Medium) 1회 | `approve-verify` → (통과 시) `allow-commit` → `advance review` |
 | Review | QA→설계 → (마지막) 보안 | Human Verify → `next-phase` (커밋 잠금 다시 걸림 · 커밋은 그 전에) |
 
 `approve-verify` 뒤에는 코드 쓰기가 막힌다 (verify·review·human_verify). 고치려면 `advance implement`(검증 승인·커밋 허용 초기화) → 수정 → Verify 다시.

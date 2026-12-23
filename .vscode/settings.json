@@ -1,26 +1,26 @@
-// {
-//   "explorer.excludeGitIgnore": true,
-//   "files.exclude": {
-//     ".cursor": true,
-//     ".claude": true,
-//     ".agents": true,
-//     ".codex": true,
-//     ".githooks": true,
-//     ".cursorignore": true,
-//     "AGENTS.md": true,
-//     "CLAUDE.md": true,
-//     "TEMPLATE.md": true,
-//     ".gitignore.project": true,
-//     ".vscode/settings.json.project": true,
-//     "docs/ai": true,
-//     "scripts": true
-//   },
-//   "search.exclude": {
-//     ".cursor": true,
-//     ".claude": true,
-//     ".agents": true,
-//     ".codex": true,
-//     "docs/ai": true,
-//     "scripts": true
-//   }
-// }
+{
+  "explorer.excludeGitIgnore": true,
+  "files.exclude": {
+    ".cursor": true,
+    ".claude": true,
+    ".agents": true,
+    ".codex": true,
+    ".githooks": true,
+    ".cursorignore": true,
+    "AGENTS.md": true,
+    "CLAUDE.md": true,
+    "TEMPLATE.md": true,
+    ".gitignore.project": true,
+    ".vscode/settings.json.project": true,
+    "docs/ai": true,
+    "scripts": true
+  },
+  "search.exclude": {
+    ".cursor": true,
+    ".claude": true,
+    ".agents": true,
+    ".codex": true,
+    "docs/ai": true,
+    "scripts": true
+  }
+}

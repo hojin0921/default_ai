@@ -28,7 +28,7 @@ The launched agent must meet that role skill’s **Quality bar**.
 Treat the request as **Large / kickoff**. Do **not** implement app code.  
 Do **not** skip to K4. Do **not** write a Phase Plan during K1.
 
-**First K1 reply:** show a short friendly **시작 가이드** (`guide.md` §3-0). If they already described the product, use it—do not make them paste the template. Then ask **exactly one** question (AskQuestion). Tone: kind, short, Korean.
+**First K1 reply:** show a short friendly **시작 가이드** (`guide.md` §3-0). If they already described the product, use it—do not make them paste the template. Map the first prompt onto §3-0 fields. Skip a field only when the answer is **specific** (who, what done looks like, must-have cut, surface, data/auth, Out). Vague adjectives are holes. Then ask **exactly one** question for the first remaining hole (AskQuestion). If every §3-0 field is already specific, go to the 이해 요약 without extra questions. The 이해 요약 still restates every checklist item. Tone: kind, short, Korean.
 
 Decision UI after each step: prefer **`AskQuestion`** (or host equivalent); else numbered `1` / `2` / `3`.  
 **한 메시지에 질문 하나.** K1에서 확인 질문 6개를 한 번에 나열하지 않는다.  
@@ -80,10 +80,10 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore only. Do *
 2. Ask **one question per turn** with AskQuestion or host equivalent (or one numbered question if unavailable).  
    - Do **not** paste a list titled “확인이 필요한 질문 (6개)” or similar. Never dump the checklist as one questionnaire.  
    - Every question includes **「제안해」** (and **「잘 모르겠음」** when useful).  
-   - Skip a topic only if the first prompt already answered it **specifically** (not “편하게”, “그냥 웹”).  
-   - After each answer: one line of what you now assume, then the **next single** question.  
+   - Skip a topic if the first prompt or `guide.md` §3-0 already answered it **specifically** (not “편하게”, “그냥 웹”, “잘”, “대충”). Ask only empty or vague fields. Skipping a question does **not** drop that checklist item.
+   - After each answer: one line of what you now assume, then the **next single** remaining hole.  
    - **Follow-up (required when thin):** if the answer is vague, adjective-only, or “다 / 모두 / 잘 됐으면”, ask **one deeper question on the same topic** before moving on. Max **two** follow-ups per topic, then propose a default and continue.  
-   - **Cover this checklist** (order may follow the last answer; do not skip a hole to rush K2):
+   - **Cover this checklist** (order may follow the last answer; do not skip a remaining hole to rush K2):
      1. Who it is for (concrete user, not “everyone”)
      2. Primary job / success (what they do → what “done” looks like)
      3. Must-have now vs later (cut)
@@ -93,11 +93,11 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore only. Do *
      7. Login / stored data / none (what is saved, who can see it)
      8. Constraints (deadline, **platform** — web/iOS/Android/CLI/API-only/deploy, must-not) and **Out** (explicitly not building)
      9. Only if it is a game: win/lose and what is fun. Only if visual tone is still unknown and there is UI: look-and-feel in one question (not a brand book)
-   - Typical total **8–14** questions including follow-ups. Cap **16**. First-prompt answers that are specific still skip that topic.  
+   - Question count follows remaining holes. A full first prompt may need **0–4** questions; a thin prompt may need more. Cap **16** including follow-ups. Do not pad to a target count.
    - Do **not** ask frontend/backend/DB languages here. That is **구현 직전** (`delivery-phase` Stack pick — **contextual** options from design). If they already named a stack in the first prompt, record it; otherwise leave Stack as **미정**.  
 3. Do **not** write `.cursor/plans/` Phase Plan, `docs/` body, or `src/`.
-4. Go to the 이해 요약 only when every checklist item has a specific answer **or** a stated default. Do not end K1 after 4–7 broad questions if holes remain.  
-   Then summarize, then the **한눈 그림 블록** (Mermaid + 글 흐름) in this reply, then:
+4. Go to the 이해 요약 only when every checklist item has a specific answer **or** a stated default. Do not end K1 after 4–7 broad questions if holes remain. Do not treat a short question round as permission to leave a hole.  
+   Then summarize **every** checklist item (구체 답 또는 명시한 기본값), then the **한눈 그림 블록** (Mermaid + 글 흐름) in this reply, then:
 
    AskQuestion prompt: `바로 위 한눈 그림(이 답변에 그린 Mermaid)을 보신 뒤, 전체 설계 초안으로 갈까요?`
 

@@ -5,7 +5,7 @@
 ## Overview
 
 사람은 **한 채팅**의 오케스트레이터와만 대화한다. 오케스트레이터는 단계에 맞는 **전문 에이전트**를 띄우고, 사람 선택 후에만 `gate.sh`를 돌린다.  
-지시(`AGENTS.md` / `CLAUDE.md`)와 **Skill**(Quality bar)은 도구별 스킬 경로에 두고, **Agent 정의**(격리·띄우기)는 도구별 에이전트 경로에 둔다. 게이트는 CLI+git hook으로 공통. Cursor 훅은 Cursor 전용.
+지시(`AGENTS.md` / `CLAUDE.md`)와 **Skill**(Quality bar)은 도구별 스킬 경로에 두고, **Agent 정의**(격리·띄우기)는 도구별 에이전트 경로에 둔다. 게이트는 CLI+git hook으로 공통. 쓰기 차단 훅은 Cursor, Claude Code, Codex, Antigravity에 각각 있다.
 
 ### 현재 구조
 
@@ -30,10 +30,12 @@
 | `.codex/agents/<name>.toml` | Codex | 동일 역할, TOML |
 | `AGENTS.md` | 공통 | 상시 규칙 |
 | `CLAUDE.md` | Claude Code | `AGENTS.md`를 가리키는 진입 |
-| `.cursor/gate.json` + `scripts/gate.sh` | 공통 CLI | 단계·승인 상태 |
+| `.git/phase-gate.json` + `scripts/gate.sh` | 공통 CLI | 단계·승인 상태 원본. `.cursor/gate.json`은 보기용 사본 |
 | `.githooks/pre-commit`, `.githooks/pre-merge-commit` | git (도구 무관) | 커밋 잠금 (merge 커밋 포함) |
 | `.cursor/hooks.json` → `scripts/cursor_hook.py` | Cursor | 구현 전 쓰기 차단 + **sessionStart** handoff |
 | `.claude/settings.json` → `scripts/claude_hook.py` | Claude Code | 구현 전 쓰기 차단(**PreToolUse**) |
+| `.codex/hooks.json` → `scripts/codex_hook.py` | Codex | 구현 전 쓰기 차단(**PreToolUse**, `/hooks`에서 신뢰) |
+| `.agents/hooks.json` → `scripts/antigravity_hook.py` | Antigravity | 구현 전 쓰기 차단(**PreToolUse**) |
 | `scripts/handoff_session_context.py` | Cursor·Claude Code SessionStart | handoff 요약 주입 |
 | `scripts/lib/` | 위 훅·CLI 공통 | `phase_gate.py`(판정), `gate_hook.py`(호스트 공통 PreToolUse 판정), `chat_handoff.py`(handoff), `python_exec.py`(Python 실행 명령 결정), `safe_path.py`(경로·심볼릭 링크 검사) |
 | `scripts/install_hooks.py`, `scripts/new_project.py` (+ `.sh`/`.cmd`/`.ps1` 래퍼) | 사람 (1회) | 훅 설치·병합 / 새 프로젝트 복사·병합 |
@@ -60,7 +62,7 @@
 | Document | 문서 성격에 따라 설계 또는 기획 |
 | Plan | 기획 → (UI면) 디자인 |
 | Implement | 개발 (디자인 스펙 준수) |
-| Verify | QA ∥ (코드 Phase) 보안 1차 병렬 → (Large) 이중·최종 재점검 · (Medium) 1회 |
+| Verify | QA ∥ (코드 Phase) 보안 1차 병렬 → (Large) 1차→최종 재점검 · (Medium) 1회 |
 | Review | QA → 설계 → (마지막 Phase) 보안 |
 
 사용자 명시 호출이 있으면 그 에이전트만 띄운다.
@@ -92,7 +94,7 @@ flowchart LR
 
 - **Skill 원본:** `.cursor/skills/` 를 고친 뒤 `.claude/skills/`와 `.agents/skills/`를 같이 맞춘다.
 - **Agent 정의:** 역할 문구를 바꾸면 Cursor / Claude / Antigravity / Codex 네 경로를 같이 맞춘다. Cursor는 `.cursor/agents/`만, Codex는 `.codex/agents/` TOML만 쓴다 (형식 충돌 방지).
-- **게이트 상태:** `.cursor/gate.json`만. Agent는 직접 수정하지 않고, 사람 선택 후 오케스트레이터가 `gate.sh`만 실행한다.
+- **게이트 상태:** 원본은 `.git/phase-gate.json` 미러, `.cursor/gate.json`은 보기용. Agent는 직접 수정하지 않고, 사람 선택 후 오케스트레이터가 `gate.sh`만 실행한다.
 - 비밀·사용자 데이터 저장소 없음.
 
 ## External Services

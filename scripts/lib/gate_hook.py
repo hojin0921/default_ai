@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
-"""Host-neutral PreToolUse decision shared by the Cursor and Claude Code gate hooks.
+"""Host-neutral PreToolUse decision shared by Cursor, Claude Code, Codex, and Antigravity.
 
 `decide_pre_tool` returns a deny reason (str) or None (allow). Output formats live in the
-adapters (`.cursor/hooks/gate_check.py`, `scripts/claude_hook.py`).
+adapters (`scripts/cursor_hook.py`, `scripts/claude_hook.py`, `scripts/codex_hook.py`,
+`scripts/antigravity_hook.py`).
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -33,7 +35,25 @@ from .phase_gate import (
 
 # Tools that never write. Anything else (incl. unknown tools) gets the full check.
 _READ_ONLY_TOOLS = frozenset(
-    {"Read", "Glob", "Grep", "LS", "NotebookRead", "WebFetch", "WebSearch", "TodoWrite"}
+    {
+        "Read",
+        "Glob",
+        "Grep",
+        "LS",
+        "NotebookRead",
+        "WebFetch",
+        "WebSearch",
+        "TodoWrite",
+        "read_file",
+        "search_web",
+        "list_resources",
+        "read_resource",
+        "ask_question",
+    }
+)
+
+_APPLY_PATCH_PATH = re.compile(
+    r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$", re.M
 )
 
 
@@ -122,25 +142,73 @@ def _path_reason(path: str, gate: dict[str, Any], root: Path) -> str | None:
     return None
 
 
-def decide_pre_tool(payload: dict[str, Any], root: Path) -> str | None:
-    """Deny reason for one tool call (Cursor or Claude Code payload), or None to allow.
+def _normalize_host_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Map Antigravity `toolCall` payloads onto the Cursor/Claude field names."""
+    tool_call = payload.get("toolCall")
+    if not isinstance(tool_call, dict):
+        return payload
+    args = tool_call.get("args") if isinstance(tool_call.get("args"), dict) else {}
+    name = str(tool_call.get("name") or "")
+    mapped = dict(payload)
+    tool_input = dict(args)
+    if isinstance(args.get("Path"), str) and "path" not in tool_input:
+        tool_input["path"] = args["Path"]
+    if isinstance(args.get("CommandLine"), str):
+        tool_input["command"] = args["CommandLine"]
+        mapped["tool_name"] = "Bash" if name == "run_command" else name
+    else:
+        mapped["tool_name"] = name
+    mapped["tool_input"] = tool_input
+    return mapped
 
-    Any tool whose input carries a `command` string (Bash, PowerShell, Monitor, Shell) is
-    checked as shell; Cursor's beforeShellExecution stops after the shell checks.
-    Relative paths are judged in the payload `cwd` (Claude Code and Cursor both send it;
-    the Bash tool keeps `cd` between calls) as well as at the repo root.
+
+def apply_patch_paths(command: str) -> list[str]:
+    """File paths named in a Codex `apply_patch` body."""
+    return [m.group(1).strip() for m in _APPLY_PATCH_PATH.finditer(command) if m.group(1).strip()]
+
+
+def decide_pre_tool(payload: dict[str, Any], root: Path) -> str | None:
+    """Deny reason for one tool call, or None to allow.
+
+    Accepts Cursor / Claude Code payloads, Codex (`Bash`, `apply_patch`), and Antigravity
+    (`toolCall.name` / `toolCall.args`). Any tool whose input carries a `command` string
+    (Bash, PowerShell, Monitor, Shell) is checked as shell, except Codex `apply_patch`
+    whose `command` is a patch body. Relative paths are judged in the payload `cwd` as
+    well as at the repo root.
     """
+    payload = _normalize_host_payload(payload)
     gate = load_gate(root)
     raw_cwd = payload.get("cwd")
     cwd = raw_cwd if isinstance(raw_cwd, str) and os.path.isabs(raw_cwd) else None
     tool = str(payload.get("tool_name") or payload.get("tool") or "")
-    hook_event = str(payload.get("hook_event_name") or "")
+    hook_event = str(payload.get("hook_event_name") or payload.get("hookEventName") or "")
     if tool in _READ_ONLY_TOOLS:
         return None
     tool_input = _tool_input(payload)
 
     raw_command = tool_input.get("command")
     command = raw_command if isinstance(raw_command, str) else ""
+    if tool in ("apply_patch", "Edit", "Write") and (
+        tool == "apply_patch" or command.lstrip().startswith("*** Begin Patch")
+    ):
+        paths = apply_patch_paths(command)
+        if not paths:
+            if gate.get("enabled"):
+                return (
+                    "phase-gate: apply_patch with no parseable file paths blocked "
+                    "while the gate is enabled."
+                )
+            return None
+        for path in paths:
+            reason = _path_reason(path, gate, root)
+            if reason:
+                return reason
+            if cwd and not os.path.isabs(os.path.expanduser(path)):
+                reason = _path_reason(os.path.join(cwd, path), gate, root)
+                if reason:
+                    return reason
+        return None
+
     if not command:
         command = str(payload.get("command") or "")
     is_shell = hook_event == "beforeShellExecution" or (

@@ -138,6 +138,9 @@ def main() -> None:
             handoff.unlink(missing_ok=True)
         else:
             handoff.write_text(prior_handoff, encoding="utf-8")
+        restored = load_gate(root)
+        print("RESTORED gate (this is the live state; ignore any JSON printed before restore):")
+        print(json.dumps(restored, ensure_ascii=False, indent=2))
 
 
 def _run(root: Path) -> None:
@@ -629,7 +632,6 @@ def _run(root: Path) -> None:
 
     _run_mirror_tests(root)
     print("ALL PASSED")
-    print(json.dumps(load_gate(root), ensure_ascii=False, indent=2))
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -1011,6 +1013,8 @@ def _run_mirror_tests(root: Path) -> None:
     _run_code_prefix_tests(root)
     _run_code_path_normalize_tests()
     _run_copy_sync_tests()
+    _run_protocol_static_tests()
+    _run_codex_antigravity_hook_tests(root)
     _run_hook_timing_tests(root)
     _run_in_place_and_wrapper_tests()
     _run_mirror_case_test()
@@ -1638,31 +1642,33 @@ def _toml_field(text: str, key: str) -> str:
 
 
 def copy_drift(root: Path) -> list[str]:
-    """Skill and agent copies that no longer match their `.claude/` source.
+    """Skill and agent copies that no longer match their `.cursor/` source.
 
-    Skills: every file under `.claude/skills/` must be byte-identical in `.cursor/skills/`
-    and `.agents/skills/` (extra files such as `.cursor/skills/README.md` are allowed).
+    Skills: every file under `.cursor/skills/` except `README.md` must be byte-identical
+    in `.claude/skills/` and `.agents/skills/`.
     Agents: `.cursor/agents/*.md` identical; `.agents/agents/*.md` identical apart from the
     Antigravity lines `subagent: true` / `mainAgent: false`, which must be present;
     `.codex/agents/*.toml` must carry the same `name`, `description` and, as
     `developer_instructions`, the same body.
     """
     problems: list[str] = []
-    src_skills = root / ".claude" / "skills"
+    src_skills = root / ".cursor" / "skills"
     for src in sorted(p for p in src_skills.rglob("*") if p.is_file()):
         rel = src.relative_to(src_skills)
-        for host in (".cursor", ".agents"):
+        if rel.as_posix() == "README.md":
+            continue
+        for host in (".claude", ".agents"):
             dst = root / host / "skills" / rel
             if not dst.is_file():
                 problems.append(f"missing {host}/skills/{rel.as_posix()}")
             elif dst.read_bytes() != src.read_bytes():
                 problems.append(f"differs {host}/skills/{rel.as_posix()}")
-    for src in sorted((root / ".claude" / "agents").glob("*.md")):
+    for src in sorted((root / ".cursor" / "agents").glob("*.md")):
         text = src.read_text(encoding="utf-8")
         name = src.stem
-        cur = root / ".cursor" / "agents" / src.name
-        if not cur.is_file() or cur.read_bytes() != src.read_bytes():
-            problems.append(f"differs .cursor/agents/{src.name}")
+        claude = root / ".claude" / "agents" / src.name
+        if not claude.is_file() or claude.read_bytes() != src.read_bytes():
+            problems.append(f"differs .claude/agents/{src.name}")
         ag = root / ".agents" / "agents" / src.name
         if not ag.is_file():
             problems.append(f"missing .agents/agents/{src.name}")
@@ -1691,9 +1697,9 @@ def copy_drift(root: Path) -> list[str]:
 
 
 def _run_copy_sync_tests() -> None:
-    """Skill/agent copies for Cursor, Antigravity and Codex match `.claude/`."""
+    """Skill/agent copies for Claude, Antigravity and Codex match `.cursor/`."""
     drift = copy_drift(ROOT)
-    assert not drift, "copy drift (fix the copies or the .claude source): " + "; ".join(drift)
+    assert not drift, "copy drift (fix the copies or the .cursor source): " + "; ".join(drift)
     tmp = Path(tempfile.mkdtemp())
     try:
         for d in (".claude", ".cursor", ".agents", ".codex"):
@@ -1707,7 +1713,8 @@ def _run_copy_sync_tests() -> None:
         cx = tmp / ".codex" / "agents" / "senior-pm.toml"
         cx.write_text(cx.read_text(encoding="utf-8").replace("Orchestrator MUST", "Agent MAY"), encoding="utf-8")
         found = copy_drift(tmp)
-        assert "differs .cursor/skills/senior-qa/SKILL.md" in found, found
+        assert "differs .claude/skills/senior-qa/SKILL.md" in found, found
+        assert "differs .agents/skills/senior-qa/SKILL.md" in found, found
         assert "no subagent lines .agents/agents/senior-dev.md" in found, found
         assert "description .codex/agents/senior-pm.toml" in found, found
         qa = tmp / ".codex" / "agents" / "senior-qa.toml"
@@ -1715,7 +1722,7 @@ def _run_copy_sync_tests() -> None:
         assert "body .codex/agents/senior-qa.toml" in copy_drift(tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
-    print("PASS skill/agent copies in sync (.cursor .agents .codex)")
+    print("PASS skill/agent copies in sync (.cursor .claude .agents .codex)")
 
 
 def _run_code_prefix_tests(root: Path) -> None:
@@ -2626,6 +2633,112 @@ def _run_new_project_merge_tests() -> None:
         shutil.rmtree(d, ignore_errors=True)
     for d in (tpl, new.parent, dest, home, e2e, husky):
         shutil.rmtree(d, ignore_errors=True)
+
+
+def _run_protocol_static_tests() -> None:
+    """Docs and skills still name spawn, Isolation Pass, UI design, and the real test command."""
+    delivery = (ROOT / ".cursor" / "skills" / "delivery-phase" / "SKILL.md").read_text(encoding="utf-8")
+    kickoff = (ROOT / ".cursor" / "skills" / "project-kickoff" / "SKILL.md").read_text(encoding="utf-8")
+    phase_gate = (ROOT / ".cursor" / "skills" / "phase-gate" / "SKILL.md").read_text(encoding="utf-8")
+    testing = (ROOT / "docs" / "testing.md").read_text(encoding="utf-8")
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    architecture = (ROOT / "docs" / "architecture.md").read_text(encoding="utf-8")
+    for needle in (
+        "Specialist launch",
+        "Isolation Pass",
+        "senior-design",
+        "AskQuestion",
+        "phase-gate.json",
+        "2차 확인 스캔 없음",
+        "기본은 Small/Medium",
+        "애매하면 한 단계 위",
+        "처음부터 다시",
+        "Quality bar",
+    ):
+        assert needle in delivery, f"delivery-phase missing {needle}"
+    assert "2차 점검" not in delivery, "delivery-phase still requires 2차 점검"
+    assert "Skip a field only when the answer is **specific**" in kickoff
+    assert "이해 요약 still restates every checklist item" in kickoff
+    assert "8–14" not in kickoff
+    security = (ROOT / ".cursor" / "skills" / "senior-security" / "SKILL.md").read_text(encoding="utf-8")
+    assert "independent pass" in security
+    assert "1차와 동일, 통과" in security
+    assert "Isolation Pass" in kickoff or "Specialist launch" in kickoff
+    assert "phase-gate.json" in phase_gate
+    assert "Source of truth: `.cursor/gate.json`" not in phase_gate
+    assert "_verify_phase_gate.py" in testing
+    assert "_verify_phase_gate.py" in readme
+    assert "phase-gate.json" in architecture
+    assert (ROOT / ".github" / "workflows" / "verify.yml").is_file()
+    vscode = json.loads((ROOT / ".vscode" / "settings.json").read_text(encoding="utf-8"))
+    assert vscode.get("files.exclude", {}).get(".cursor") is True
+    print("PASS protocol static checks (spawn, docs, CI, vscode hide)")
+
+
+def _host_hook(script: str, payload: dict) -> "tuple[int, str, str]":
+    p = subprocess.run(
+        [*resolve_python_argv(), "-I", str(ROOT / "scripts" / script)],
+        input=json.dumps(payload),
+        text=True,
+        capture_output=True,
+        cwd=str(ROOT),
+    )
+    return p.returncode, p.stdout, p.stderr
+
+
+def _run_codex_antigravity_hook_tests(root: Path) -> None:
+    save_gate(_enabled_gate(), root)
+    patch = (
+        "*** Begin Patch\n"
+        "*** Update File: src/blocked.py\n"
+        "@@\n"
+        "-a\n"
+        "+b\n"
+        "*** End Patch\n"
+    )
+    rc, out, err = _host_hook(
+        "codex_hook.py",
+        {"hook_event_name": "PreToolUse", "tool_name": "apply_patch", "tool_input": {"command": patch}},
+    )
+    assert rc == 0 and "deny" in out, (rc, out, err)
+    rc, out, err = _host_hook(
+        "codex_hook.py",
+        {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "git status"}},
+    )
+    assert rc == 0 and out.strip() == "", (rc, out, err)
+
+    rc, out, err = _host_hook(
+        "antigravity_hook.py",
+        {
+            "hookEventName": "PreToolUse",
+            "cwd": str(root),
+            "toolCall": {"name": "write_file", "args": {"Path": "src/blocked.py", "Content": "x"}},
+        },
+    )
+    data = json.loads(out)
+    assert rc == 0 and data.get("decision") == "deny", (rc, out, err)
+    rc, out, err = _host_hook(
+        "antigravity_hook.py",
+        {
+            "hookEventName": "PreToolUse",
+            "cwd": str(root),
+            "toolCall": {"name": "read_file", "args": {"Path": "src/blocked.py"}},
+        },
+    )
+    data = json.loads(out)
+    assert rc == 0 and data.get("decision") == "allow", (rc, out, err)
+    rc, out, err = _host_hook("antigravity_hook.py", "not-json")  # type: ignore[arg-type]
+    # bad stdin: adapter must still deny with exit 0 (Antigravity fail-open otherwise)
+    p = subprocess.run(
+        [*resolve_python_argv(), "-I", str(ROOT / "scripts" / "antigravity_hook.py")],
+        input="not-json",
+        text=True,
+        capture_output=True,
+        cwd=str(ROOT),
+    )
+    data = json.loads(p.stdout)
+    assert p.returncode == 0 and data.get("decision") == "deny", (p.returncode, p.stdout, p.stderr)
+    print("PASS Codex apply_patch + Antigravity write_file gate hooks")
 
 
 if __name__ == "__main__":

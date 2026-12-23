@@ -1,0 +1,29 @@
+{
+  "description": "Phase-gate PreToolUse and SessionStart handoff.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact|fork",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(command -v python3 || command -v python || echo python3)\" -I scripts/handoff_session_context.py --format codex-json",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Bash|apply_patch|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$(command -v python3 || command -v python || echo python3)\" -I scripts/codex_hook.py",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

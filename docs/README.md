@@ -6,17 +6,17 @@
 |------|------|------|
 | `product.md` | 사용자·문제·필수 기능·저니 | 현행 (단계별 전문 에이전트·설치 스크립트) |
 | `architecture.md` | 구조·데이터 흐름 | 현행 (에이전트 네 경로·게이트 훅·`scripts/lib`) |
-| `development.md` | 로컬 실행·기여 | 템플릿 설치·게이트 검증 (앱 Setup은 TODO) |
-| `testing.md` | 테스트 전략·명령 | TODO |
+| `development.md` | 로컬 실행·기여 | 템플릿 설치·게이트 검증 |
+| `testing.md` | 테스트 전략·명령 | `_verify_phase_gate.py` |
 | `security.md` | 보안 원칙(값 제외) | K3 반영 (secret 없음·에이전트 입력 패키지·훅 범위) |
-| `environment.md` | env 이름·설명 | TODO |
-| `deployment.md` | 배포·CI | TODO |
+| `environment.md` | env 이름·설명 | 템플릿 필수 env 없음 |
+| `deployment.md` | 배포·CI | GitHub Actions verify |
 | `decisions/` | 왜 그렇게 결정했는지 (ADR) | ADR 001 (`001-kickoff-design-first.md`) |
 | `ai/agent-workflow.md` | **사람** — 킥오프·Phase 검수·프롬프트 | 현행 (`guide.md` §2-2와 같은 매핑) |
 
 축: Rules · Skills · Hooks · Docs · Plans · Tests · **Human Review**.  
 Skills = 워크플로 + **시니어 역할 Quality bar**. 실행은 단계별 **전문 에이전트**. 사람용 요약: `guide.md` §2-2.  
-Large 킥오프: 질문 → 전체 설계 합의 → docs → Phase Plan. 그다음 Delivery Phase마다 6단계 + 사람 검수.  
+일상 작업 기본은 Small/Medium. Large 킥오프: 질문 → 전체 설계 합의 → docs → Phase Plan. 그다음 Delivery Phase마다 6단계 + 사람 검수.  
 강제 게이트: 채팅 선택 → `./scripts/gate.sh` (터미널 동등). 결정: `docs/decisions/001-kickoff-design-first.md`.  
 템플릿 구조는 `TEMPLATE.md`. Skills 목록: `.cursor/skills/README.md`.
 

@@ -1,32 +1,39 @@
-# Project Name
+# AI Project Template
 
-<!-- Phase 0 이후 AI가 프로젝트 개요로 채운다. 템플릿 사용법: 원본 guide.md / TEMPLATE.md -->
+AI와 같이 개발하기 위한 **프로토콜 템플릿**이다. 앱 서버는 없다. Cursor, Claude Code, Codex, Antigravity에서 같은 킥오프·Phase 단계·게이트로 일한다.
+
+사용법: [`guide.md`](guide.md) · 구조: [`TEMPLATE.md`](TEMPLATE.md) · 사람용 흐름: [`docs/ai/agent-workflow.md`](docs/ai/agent-workflow.md)
 
 ## Overview
 
-<!-- TODO: 무엇을 하는 프로젝트인지 -->
+사람은 채팅 하나에서 목표·승인·직접 테스트를 한다. 일상 작업 기본은 Small/Medium이다. Large일 때 단계가 되면 오케스트레이터가 기획·설계·디자인·개발·QA·보안 전문 에이전트를 띄운다. Large 강제 검사의 원본은 `.git/phase-gate.json` 미러이고, `.cursor/gate.json`은 보기용 사본이다.
 
 ## Setup
 
-<!-- 실행 가능한 산출물이 생기면 AI가 실제 설치·실행 명령을 채운다. 추측 금지. 상세는 docs/development.md -->
+Python 3.8+ 와 Git이 필요하다.
+
+```bash
+./scripts/install-hooks.sh
+./scripts/gate.sh status
+```
+
+Windows: `scripts\install-hooks.cmd` 후 `scripts\gate.cmd status`.  
+새 제품 폴더: `python3 scripts/new_project.py <대상폴더>`.
+
+상세: [`docs/development.md`](docs/development.md)
 
 ## Development
 
-<!-- TODO: 로컬 개발 흐름. 상세는 docs/development.md -->
+클론 후 `install-hooks` 한 번. 게이트 상태는 `./scripts/gate.sh status`로 본다. Agent는 `gate.json`과 미러를 직접 수정하지 않는다.
 
 ## Testing
 
-<!-- TODO: 대표 테스트 명령. 상세는 docs/testing.md -->
+```bash
+python3 scripts/_verify_phase_gate.py
+```
+
+Windows: `python scripts/_verify_phase_gate.py`. 상세: [`docs/testing.md`](docs/testing.md)
 
 ## Deployment
 
-<!-- TODO: 배포 개요. 상세는 docs/deployment.md -->
-
-<!--
-템플릿: TEMPLATE.md | 사용법: guide.md (§2-2 시니어 역할) / docs/ai/agent-workflow.md
-클론 후: install-hooks (§ guide.md §1) — macOS/Linux `./scripts/install-hooks.sh` · Windows `scripts\install-hooks.cmd`
-
-A. 첫 메시지: 무엇을 만들지 (§3-0 안내) → 질문 → 전체 설계 합의 → docs → Plan(Phase) Draft → 채팅에서 승인 (+ gate approve-plan)
-B. Phase마다 6단계 (Skill: delivery-phase + senior-*) → User Test Guide → 실행 가이드(켤 수 있으면) → 검수 → 다음 Phase. 마지막 Phase면 역할 기여(누가 무엇을)도.
-Skills: .cursor/skills/ (kickoff / delivery-phase / phase-gate / senior-*) | Gate: 채팅 선택→gate.sh
--->
+앱 배포 없음. GitHub Actions(`.github/workflows/verify.yml`)가 위 검증을 실행한다. 상세: [`docs/deployment.md`](docs/deployment.md)

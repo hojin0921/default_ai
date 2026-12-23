@@ -6,7 +6,7 @@
 
 - **Python 3.8+** (gate CLI, Cursor hooks, git pre-commit)
 - **Git**
-- **Cursor** (선택: Phase Gate 쓰기 차단 + sessionStart handoff). **Claude Code:** PreToolUse Phase Gate 쓰기 차단 + SessionStart handoff (`.claude/settings.json`, 설치 후 새 세션). Codex / Antigravity: `AGENTS.md` handoff 규칙 + gate CLI + pre-commit.
+- **Cursor:** Phase Gate 쓰기 차단 + sessionStart handoff. **Claude Code:** PreToolUse + SessionStart. **Codex:** `.codex/hooks.json` (첫 사용 시 `/hooks`로 신뢰). **Antigravity:** `.agents/hooks.json`. git pre-commit은 공통.
 
 ## AI template setup (once per clone)
 
@@ -32,7 +32,7 @@
 
 ## Common Commands
 
-<!-- TODO: dev / build / lint / typecheck 명령. 테스트 상세는 docs/testing.md -->
+앱 서버 없음. 게이트 상태: `./scripts/gate.sh status`. 템플릿 검증: `python3 scripts/_verify_phase_gate.py`.
 
 ## Testing
 

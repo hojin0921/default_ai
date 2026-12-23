@@ -233,6 +233,133 @@ def _warn_disabled_hooks(root: Path) -> None:
             )
 
 
+_HOST_PYTHON = '"$(command -v python3 || command -v python || echo python3)"'
+_CODEX_OUR_HOOK_RE = re.compile(
+    r"""(?:^|[\s"'])(?:\./)?scripts[/\\](?:codex_hook|handoff_session_context)\.py(?=$|[\s"';|&])"""
+)
+_ANTIGRAVITY_OUR_HOOK_RE = re.compile(
+    r"""(?:^|[\s"'])(?:\./)?scripts[/\\](?:antigravity_hook|handoff_session_context)\.py(?=$|[\s"';|&])"""
+)
+
+
+def is_our_codex_hook(hook: object) -> bool:
+    return isinstance(hook, dict) and bool(
+        _CODEX_OUR_HOOK_RE.search(str(hook.get("command") or ""))
+    )
+
+
+def is_our_antigravity_hook(hook: object) -> bool:
+    return isinstance(hook, dict) and bool(
+        _ANTIGRAVITY_OUR_HOOK_RE.search(str(hook.get("command") or ""))
+    )
+
+
+def _codex_hook_entries() -> dict:
+    py = _HOST_PYTHON
+    return {
+        "SessionStart": [
+            {
+                "matcher": "startup|resume|clear|compact|fork",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": f"{py} -I scripts/handoff_session_context.py --format codex-json",
+                        "timeout": 10,
+                    }
+                ],
+            }
+        ],
+        "PreToolUse": [
+            {
+                "matcher": "Bash|apply_patch|Edit|Write",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": f"{py} -I scripts/codex_hook.py",
+                        "timeout": 10,
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def merge_codex_hooks(data: dict) -> dict:
+    merged = dict(data)
+    hooks = dict(merged.get("hooks") or {})
+    for event, ours in _codex_hook_entries().items():
+        current = hooks.get(event)
+        kept = []
+        if isinstance(current, list):
+            for entry in current:
+                inner = entry.get("hooks") if isinstance(entry, dict) else None
+                if not isinstance(inner, list):
+                    kept.append(entry)
+                    continue
+                remain = [h for h in inner if not is_our_codex_hook(h)]
+                if remain:
+                    kept.append({**entry, "hooks": remain})
+        hooks[event] = kept + ours
+    merged["hooks"] = hooks
+    if "description" not in merged:
+        merged["description"] = "Phase-gate PreToolUse and SessionStart handoff."
+    return merged
+
+
+def _antigravity_hook_block() -> dict:
+    py = _HOST_PYTHON
+    return {
+        "enabled": True,
+        "SessionStart": [
+            {
+                "type": "command",
+                "command": f"{py} -I scripts/handoff_session_context.py --format antigravity-json",
+                "timeout": 10,
+            }
+        ],
+        "PreToolUse": [
+            {
+                "matcher": "write_file|edit_file|run_command|write_to_file|replace_file_content",
+                "hooks": [
+                    {
+                        "type": "command",
+                        "command": f"{py} -I scripts/antigravity_hook.py",
+                        "timeout": 10,
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def merge_antigravity_hooks(data: dict) -> dict:
+    merged = dict(data)
+    merged["phase-gate"] = _antigravity_hook_block()
+    return merged
+
+
+def _update_json_hooks(path: Path, merge, root: Path = ROOT) -> "str | None":
+    escaped = _escape(path, root)
+    if escaped:
+        print(f"Warning: {escaped}; left unchanged (never written through a link).")
+        return escaped
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data: dict = {}
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            print(f"Warning: {path} unreadable ({exc}); left unchanged. Fix it and rerun install-hooks.")
+            return f"{path.name} unreadable"
+        if not isinstance(data, dict):
+            print(f"Warning: {path} has an unexpected shape; left unchanged.")
+            return f"{path.name} has an unexpected shape"
+    text = json.dumps(merge(data), ensure_ascii=False, indent=2) + "\n"
+    if not path.is_file() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
+    return None
+
+
 def _update_claude_settings(root: Path = ROOT) -> "str | None":
     """Merge our hooks into .claude/settings.json. Returns why it was skipped, or None."""
     path = root / ".claude" / "settings.json"
@@ -346,6 +473,8 @@ def main(argv: "list[str] | None" = None) -> int:
         ROOT / "scripts" / "_gate_cli.py",
         ROOT / "scripts" / "cursor_hook.py",
         ROOT / "scripts" / "claude_hook.py",
+        ROOT / "scripts" / "codex_hook.py",
+        ROOT / "scripts" / "antigravity_hook.py",
         ROOT / "scripts" / "install_hooks.py",
         ROOT / "scripts" / "new_project.py",
         ROOT / ".cursor" / "hooks" / "gate-check.sh",
@@ -367,6 +496,8 @@ def main(argv: "list[str] | None" = None) -> int:
     _sync_gate_state()
     cursor_skipped = _update_hooks_json(python_cmd)
     claude_skipped = _update_claude_settings()
+    codex_skipped = _update_json_hooks(ROOT / ".codex" / "hooks.json", merge_codex_hooks)
+    antigravity_skipped = _update_json_hooks(ROOT / ".agents" / "hooks.json", merge_antigravity_hooks)
     _warn_disabled_hooks(ROOT)
     _apply_vscode_explorer_settings()
 
@@ -385,6 +516,17 @@ def main(argv: "list[str] | None" = None) -> int:
     else:
         print("Chat handoff: Cursor sessionStart + Claude Code SessionStart (.claude/settings.json)")
         print("Phase gate hooks: Cursor preToolUse + Claude Code PreToolUse (start a new Claude Code session)")
+    if codex_skipped:
+        print(f"FAILED to install Codex hooks ({codex_skipped}): Codex tool calls are NOT gated.")
+    else:
+        print("Phase gate hooks: Codex PreToolUse (.codex/hooks.json; trust hooks with /hooks)")
+    if antigravity_skipped:
+        print(
+            f"FAILED to install Antigravity hooks ({antigravity_skipped}): "
+            "Antigravity tool calls are NOT gated."
+        )
+    else:
+        print("Phase gate hooks: Antigravity PreToolUse (.agents/hooks.json)")
     print("Phase gate CLI:")
     if os.name == "nt":
         print(r"  .\scripts\gate.cmd status")
@@ -395,7 +537,7 @@ def main(argv: "list[str] | None" = None) -> int:
     if proc.stdout.strip():
         print(proc.stdout.strip())
     # No .claude/ at all: a Cursor-only project, not an error. A broken settings file is.
-    if cursor_skipped or chmod_failed:
+    if cursor_skipped or chmod_failed or codex_skipped or antigravity_skipped:
         return 1
     return 1 if claude_skipped and claude_skipped != ".claude/ not found" else 0
 

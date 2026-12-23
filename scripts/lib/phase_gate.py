@@ -304,6 +304,8 @@ GATE_INFRA_FILES = (
     ".cursor/hooks.json",
     ".claude/settings.json",
     ".claude/settings.local.json",
+    ".codex/hooks.json",
+    ".agents/hooks.json",
 )
 # Claude Code isolation worktrees: `<root>/.claude/worktrees/<name>/` is a full work tree.
 WORKTREES_REL = ".claude/worktrees/"
@@ -757,7 +759,7 @@ def can_commit(gate: dict[str, Any]) -> bool:
 def extract_tool_path(tool_input: dict[str, Any] | None) -> str | None:
     if not tool_input:
         return None
-    for key in ("path", "file_path", "target_file", "filePath", "notebook_path"):
+    for key in ("path", "file_path", "target_file", "filePath", "notebook_path", "Path"):
         val = tool_input.get(key)
         if isinstance(val, str) and val:
             return val

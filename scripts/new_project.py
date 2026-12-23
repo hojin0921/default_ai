@@ -18,7 +18,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from install_hooks import is_our_claude_hook, is_our_cursor_hook  # noqa: E402
+from install_hooks import (  # noqa: E402
+    is_our_antigravity_hook,
+    is_our_claude_hook,
+    is_our_codex_hook,
+    is_our_cursor_hook,
+)
 from lib.python_exec import resolve_python_argv  # noqa: E402
 from lib.safe_path import SYMLINK, escape_reason  # noqa: E402
 
@@ -78,7 +83,9 @@ def should_exclude(src: Path, rel: Path) -> bool:
 # Existing target folder: kept as is when present (never backed up or overwritten).
 KEEP_IF_EXISTS = frozenset({"README.md", ".vscode/settings.json"})
 # Kept (after a backup) so install-hooks merges our hooks into the user's own hooks.
-MERGED_BY_INSTALL = frozenset({".claude/settings.json", ".cursor/hooks.json"})
+MERGED_BY_INSTALL = frozenset(
+    {".claude/settings.json", ".cursor/hooks.json", ".codex/hooks.json", ".agents/hooks.json"}
+)
 BACKUP_PREFIX = ".template-backup-"
 SYMLINK_REASON = "심볼릭 링크 — 건드리지 않음"
 
@@ -116,9 +123,26 @@ def replace_file(target: Path, fill) -> None:
 def _has_our_hooks(path: Path, rel: str) -> bool:
     """True when install-hooks already merged our hooks here (re-run: no new backup)."""
     try:
-        hooks = json.loads(path.read_text(encoding="utf-8")).get("hooks")
+        raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, ValueError, AttributeError):
         return False
+    if not isinstance(raw, dict):
+        return False
+    if rel == ".agents/hooks.json":
+        block = raw.get("phase-gate")
+        if isinstance(block, dict):
+            for event in ("PreToolUse", "SessionStart"):
+                entries = block.get(event)
+                if not isinstance(entries, list):
+                    continue
+                for entry in entries:
+                    if is_our_antigravity_hook(entry):
+                        return True
+                    inner = entry.get("hooks") if isinstance(entry, dict) else None
+                    if isinstance(inner, list) and any(is_our_antigravity_hook(h) for h in inner):
+                        return True
+        return False
+    hooks = raw.get("hooks")
     if not isinstance(hooks, dict):
         return False
     for entries in hooks.values():
@@ -128,6 +152,9 @@ def _has_our_hooks(path: Path, rel: str) -> bool:
             inner = entry.get("hooks") if isinstance(entry, dict) else None
             if rel == ".claude/settings.json" and isinstance(inner, list):
                 if any(is_our_claude_hook(h) for h in inner):
+                    return True
+            if rel == ".codex/hooks.json" and isinstance(inner, list):
+                if any(is_our_codex_hook(h) for h in inner):
                     return True
     return False
 

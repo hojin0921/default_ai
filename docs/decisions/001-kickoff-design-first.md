@@ -34,7 +34,7 @@ Large 킥오프를 Delivery Phase 1 전에 다음 순서로 둔다. Delivery 6�
 - `on`은 Large 리셋: `kickoff_step=discover`, `design_approved=false`, `plan_approved=false`. phase 번호는 유지.
 - docs/`plans` 쓰기는 훅으로 막지 않는다. 앱 코드 차단은 기존과 같다.
 
-Small/Medium과 Delivery 6단계 순서는 바꾸지 않는다.
+Small/Medium과 Large Delivery 6단계 순서는 바꾸지 않는다.
 
 ## Alternatives
 

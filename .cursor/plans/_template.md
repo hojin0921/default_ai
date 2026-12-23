@@ -59,7 +59,7 @@ Phase 0(bootstrap)과 별개. 제품 개발은 Phase 1부터.
 - AI Verify:
 - 보안 점검 (`senior-security` · 차수별 · verdict):
   - 1차:
-  - 2차 / 재점검:
+  - 재점검:
   - 최종 재점검:
   - Verdict (최종):
 - User Test Guide / 직접 확인 가이드:
@@ -98,7 +98,7 @@ Phase 0(bootstrap)과 별개. 제품 개발은 Phase 1부터.
 - AI Verify:
 - 보안 점검 (`senior-security` · 차수별 · verdict):
   - 1차:
-  - 2차 / 재점검:
+  - 재점검:
   - 최종 재점검:
   - Verdict (최종):
 - User Test Guide / 직접 확인 가이드:

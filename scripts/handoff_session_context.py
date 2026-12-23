@@ -39,7 +39,7 @@ def main(argv: "list[str] | None" = None) -> int:
     parser = argparse.ArgumentParser(description="Print handoff context for session hooks")
     parser.add_argument(
         "--format",
-        choices=("plain", "cursor-json", "claude-json"),
+        choices=("plain", "cursor-json", "claude-json", "codex-json", "antigravity-json"),
         default="plain",
         help="Output format (default: plain)",
     )
@@ -50,6 +50,9 @@ def main(argv: "list[str] | None" = None) -> int:
         if args.format == "plain":
             return 0
         if args.format == "cursor-json":
+            sys.stdout.write("{}")
+            return 0
+        if args.format == "antigravity-json":
             sys.stdout.write("{}")
             return 0
         sys.stdout.write(
@@ -73,7 +76,16 @@ def main(argv: "list[str] | None" = None) -> int:
         sys.stdout.write(json.dumps({"additional_context": context}, ensure_ascii=False))
         return 0
 
-    # claude-json
+    if args.format == "antigravity-json":
+        sys.stdout.write(
+            json.dumps(
+                {"injectSteps": [{"systemMessage": {"systemMessage": context}}]},
+                ensure_ascii=False,
+            )
+        )
+        return 0
+
+    # claude-json and codex-json share SessionStart additionalContext
     sys.stdout.write(
         json.dumps(
             {
