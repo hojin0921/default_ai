@@ -88,7 +88,7 @@
 | 크기 | 흐름 |
 |------|------|
 | Small | Implement → Verify (spawn 없음, 민감 변경 시 보안 1회) |
-| Medium | Explore → 짧은 Plan → Implement → Verify (보안 1회, Review 없음). 작은 새 제품의 간이 킥오프 포함 |
+| Medium (없던 기능 추가) | Explore → 짧은 Plan → 승인 → Implement → Verify (보안 1회, Review 없음). 작은 새 제품의 간이 킥오프 포함 |
 | Large / 킥오프 | K1–K4 후 Phase Plan 승인, **Phase마다 6단계** |
 
 ### Phase 0 vs Delivery Phase vs 킥오프

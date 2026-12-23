@@ -25,6 +25,7 @@ from .phase_gate import (
     is_gate_infra_path,
     load_gate,
     shell_disables_gate,
+    substitution_next_to_write,
     shell_is_git_commit,
     shell_mutates_gate,
     shell_runs_encoded_script,
@@ -82,6 +83,14 @@ def _shell_reason(
             "(or ask the human to run the same command)."
         )
     if gate.get("enabled") and shell_disables_gate(command, root, cwd):
+        if substitution_next_to_write(command):
+            return (
+                "phase-gate: blocked while the gate is enabled: `$(...)`, backticks or `<(...)` "
+                "in the same command as a write (>, cp, rm, tee, ...), so the hook cannot tell "
+                "what is written. Not a permission problem: run the substitution first in its "
+                "own command, then use the literal value. Plain `T=$(mktemp -d)`, `$(date)`, "
+                "`$(cat f)`, `$(lsof ...)`, `$(curl -s ...)` are allowed."
+            )
         return (
             "phase-gate: blocked while the gate is enabled: this shell command touches "
             "gate tooling (.githooks, .git/hooks, .git/config or git config writes, "

@@ -380,6 +380,17 @@ def apply_project_vscode_settings(
     print(f"적용: {PROJECT_VSCODE_SETTINGS} → .vscode/settings.json (탐색기에서 AI 파일 숨김)")
 
 
+TEMPLATE_ONLY_RE = re.compile(
+    r"<!-- template-only:start -->\n.*?<!-- template-only:end -->\n", re.S
+)
+
+
+def product_guide(text: str) -> str:
+    """guide.md without the parts that only work in the template repo (new-project, copying)."""
+    note = "> 새 프로젝트 만들기·복사는 원본 템플릿 폴더에서 한다 (그곳의 `guide.md` 참고).\n\n"
+    return TEMPLATE_ONLY_RE.sub("", TEMPLATE_ONLY_RE.sub(note, text, count=1))
+
+
 def copy_template(template_root: Path, dest: Path, report: "MergeReport | None" = None) -> None:
     """Copy the template. With `report` (existing folder), files already there are kept,
     merged later, or backed up before being overwritten (see MergeReport)."""
@@ -430,6 +441,8 @@ def copy_template(template_root: Path, dest: Path, report: "MergeReport | None" 
         else:
             shutil.copy2(src, target)
 
+    guide_dir = Path(tempfile.mkdtemp())
+
     # Own walk (not copytree) so every destination folder is checked for symlinks first.
     dest.mkdir(parents=True, exist_ok=True)
     for dirpath, dirnames, filenames in os.walk(template_root):
@@ -448,7 +461,13 @@ def copy_template(template_root: Path, dest: Path, report: "MergeReport | None" 
         for name in sorted(filenames):
             if not should_exclude(template_root, rel_dir / name):
                 dst_dir.mkdir(parents=True, exist_ok=True)  # no empty folders
-                copy_file(src_dir / name, dst_dir / name)
+                src = src_dir / name
+                if (rel_dir / name).as_posix() == "guide.md":
+                    src = guide_dir / name
+                    text = (src_dir / name).read_text(encoding="utf-8")
+                    src.write_text(product_guide(text), encoding="utf-8")
+                copy_file(src, dst_dir / name)
+    shutil.rmtree(guide_dir, ignore_errors=True)
 
 
 def prompt_destination() -> Path:

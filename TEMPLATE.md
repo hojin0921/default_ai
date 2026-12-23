@@ -68,9 +68,9 @@ Phase 0 = bootstrap (제품 없이 docs만). 제품 설명이면 킥오프 K1부
 ├── .githooks/pre-commit, pre-merge-commit
 ├── scripts/gate.sh, gate.cmd, gate.ps1, _gate_cli.py,
 │   install-hooks.sh, install-hooks.cmd, install-hooks.ps1, install_hooks.py,
-│   new-project.sh, new-project.cmd, new-project.ps1, new_project.py,
+│   new-project.sh, new-project.cmd, new-project.ps1, new_project.py (템플릿에만),
 │   phase-gate-check.sh, _phase_gate_check.py, cursor_hook.py, claude_hook.py,
-│   handoff_session_context.py, _verify_phase_gate.py (게이트 자체 검증)
+│   handoff_session_context.py, _verify_phase_gate.py (게이트 자체 검증, 템플릿에만)
 ├── scripts/lib/         # phase_gate.py, gate_hook.py, chat_handoff.py, python_exec.py, safe_path.py
 ├── docs/ ... + docs/ai/agent-workflow.md
 └── src/.gitkeep

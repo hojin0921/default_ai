@@ -60,7 +60,7 @@ flowchart TB
 | **작은 새 제품 (간이 킥오프)** | K1 질문 → 설계+Plan 한 파일 승인 → Implement → Verify (Medium과 같은 에이전트·보안, 승인 2회) |
 | **Small** | Implement → Verify (에이전트 없음, 민감 변경일 때만 보안 1회, 승인 1회) |
 
-크기 기준·세부는 `delivery-phase` Skill § Task size. **기본은 Small/Medium.** 버그·작은 변경은 Small, 기능 하나는 Medium. 새 제품은 K1 질문 뒤에 정한다: 화면 1–2개·한 Phase·서버/로그인/스키마/외부 연동 없음이면 간이 킥오프, 아니면 Large. AI가 첫 응답(새 제품은 K1 끝)에 `크기:`를 알리니 다르면 말하면 됩니다. 애매하면 한 단계 위. 속도를 위해 Quality bar·테스트·직접 확인을 낮추지 않습니다. 작업 중 크기가 커지면 AI가 멈추고 올릴지 묻습니다.
+크기 기준·세부는 `delivery-phase` Skill § Task size. **기본은 Small/Medium.** 이미 있는 동작을 바로잡으면 Small, 없던 기능을 추가하면 파일 하나여도 Medium(AI가 짧은 계획을 먼저 보여 주고 승인을 기다립니다. 급하면 `묻지 말고 바로 해줘`라고 하면 됩니다). 새 제품은 K1 질문 뒤에 정한다: 화면 1–2개·한 Phase·서버/로그인/스키마/외부 연동 없음이면 간이 킥오프, 아니면 Large. AI가 첫 응답(새 제품은 K1 끝)에 `크기:`를 알리니 다르면 말하면 됩니다. 애매하면 한 단계 위. 속도를 위해 Quality bar·테스트·직접 확인을 낮추지 않습니다. 작업 중 크기가 커지면 AI가 멈추고 올릴지 묻습니다.
 
 ---
 
@@ -292,6 +292,7 @@ git --version
 
 ---
 
+<!-- template-only:start -->
 폴더를 통째로 복사하면 **`.git`까지 같이 가서** 원래 원격(origin)에 연결된 채로 복제된다.  
 새 프로젝트로 쓰려면 **git 이력을 끊고** 새로 시작하는 것이 맞다.
 
@@ -331,6 +332,7 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 - **이미 파일이 있는 폴더**면 병합: `.gitignore`는 없는 줄만 추가, `AGENTS.md`·`CLAUDE.md`는 기존 규칙을 위에 두고 템플릿 규칙을 표시 구역(`ai-template:start`~`end`)으로 뒤에 추가(다시 실행하면 그 구역만 갱신), `README.md`·`.vscode/settings.json`·`.env.example`·`.cursorignore`는 유지, `.claude/settings.json`·`.cursor/hooks.json`은 백업 후 유지(install-hooks가 우리 훅만 병합), 나머지 겹치는 파일은 `.template-backup-<시각>/`에 백업 후 덮어씀. 심볼릭 링크·폴더 밖 경로·같은 이름 폴더는 건드리지 않고 목록을 출력하며, git init·install-hooks·gate status 없이 종료 코드 1  
 - Python은 `python3` → `python` 순으로 찾는다 (Windows `.cmd`/`.ps1`은 `py -3` 우선)  
 
+<!-- template-only:end -->
 ### 클론만 한 경우 (한 번)
 
 | OS | 명령 |
@@ -351,6 +353,7 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 `install-hooks`는 Git `core.hooksPath=.githooks` 설정과 Cursor 훅용 Python 명령(`python3` 또는 `python`)을 맞춘다.
 다른 `core.hooksPath`·`.husky/`·`.pre-commit-config.yaml`이 있으면 멈춘다 (`--force`로 진행). 다른 저장소의 하위 폴더에서는 설치하지 않는다. `.cursor/hooks.json`·`.claude/settings.json`은 기존 내용에 우리 훅을 병합한다.
 
+<!-- template-only:start -->
 ### 수동 복사
 
 `guide.md`는 새 프로젝트에도 복사한다. `.gitignore.project`(→ `.gitignore`)가 git에서 제외하므로 로컬에만 남는다.
@@ -403,6 +406,7 @@ git init
 ./scripts/gate.sh status     # Windows: scripts\gate.cmd status
 ```
 
+<!-- template-only:end -->
 - `enabled: false` → 작은 작업은 게이트 없이 진행 가능  
 - **쓰는 도구로** 이 폴더를 연다 (Cursor Agent / Claude Code / Codex / Antigravity)  
 - Large에서는 **채팅 선택**(버튼 또는 번호)으로 승인·단계 전진하는 것이 기본이다  
@@ -737,7 +741,7 @@ K1(질문 라운드)에서는 프론트·백·DB를 묻지 않는다.
 
 **포괄 차단 (게이트 on, 정밀 해석 없이 막음)**
 
-- 쓰기 명령(`cp`·`mv`·`rm`·`tar`·`sed -i`·`>` 등)과 `$(…)`·백틱·`<(…)`이 한 명령에 있을 때. 예: `echo x > $(mktemp)`. 값을 먼저 확인한 뒤 따로 쓴다. 읽기(`echo $(date)`)는 된다.
+- 쓰기 명령(`cp`·`mv`·`rm`·`tar`·`sed -i`·`>` 등)과 `$(…)`·백틱·`<(…)`이 한 명령에 있을 때. 예: `echo x > $(mktemp)`. 값을 먼저 확인한 뒤 따로 쓴다. 단, 읽기만 하는 것은 쓰기와 함께 있어도 된다: `T=$(mktemp -d)`와 그 안에 쓰기, `$(date)`, `$(cat f)`, `$(lsof -ti:3000)`, `$(curl -s …)`, `$((1+2))` 등.
 - `find … -exec`·`xargs`·`parallel`이 쓰기 명령이나 셸을 실행할 때. `xargs grep` 같은 읽기는 된다.
 - 저장소 루트로 폴더 내용을 복사하면서 다른 쓰기도 할 때, 루트에서 압축 해제할 때, `tar -P`·`--transform`, `rsync --files-from`·`-R` 등 대상 경로를 바꾸는 옵션.
 - 위치를 모르는 경로(`cd "$X"`, `$D/…`)가 보호 파일 이름과 겹칠 때. PowerShell `-EncodedCommand`는 게이트 off여도 막는다.
