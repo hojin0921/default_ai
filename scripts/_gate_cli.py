@@ -161,6 +161,15 @@ def main(argv: "list[str]") -> int:
         print(json.dumps(load_gate(root), ensure_ascii=False, indent=2))
         return 0
 
+    if cmd in ("approve-plan-body", "approve-design-spec") and gate.get("enabled"):
+        if gate.get("step") != "plan":
+            print(
+                f"{cmd} requires step=plan (now step={gate.get('step')}). "
+                "Finish the Phase Plan first, then let the human approve it.",
+                file=sys.stderr,
+            )
+            return 1
+
     if cmd == "approve-plan-body":
         gate["plan_body_approved"] = True
         save_gate(gate, root)
@@ -231,6 +240,17 @@ def main(argv: "list[str]") -> int:
         if reset:
             gate["verify_approved"] = False
             gate["allow_commit"] = False
+        # Going (back) to Explore/Document/Plan may change the plan: approve it again.
+        if step in ("explore", "document", "plan"):
+            if gate.get("plan_body_approved") or gate.get("design_spec_approved"):
+                print(f"advance {step}: Plan approval cleared; approve the Plan again.",
+                      file=sys.stderr)
+            gate["plan_body_approved"] = False
+            gate["design_spec_approved"] = False
+        if step == "explore":
+            gate["explore_approved"] = False
+        if step in ("explore", "document"):
+            gate["document_approved"] = False
         # No human approval for these two: moving on records that the step is done.
         if gate.get("step") == "explore" and step == "document":
             gate["explore_approved"] = True

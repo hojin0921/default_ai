@@ -234,11 +234,14 @@ def _warn_disabled_hooks(root: Path) -> None:
 
 
 _HOST_PYTHON = '"$(command -v python3 || command -v python || echo python3)"'
+# Hook commands may run in a subfolder (Codex: the session cwd): start at the git root.
+_GIT_ROOT = "$(git rev-parse --show-toplevel)"
+_HOOK_ROOT_RE = r"""(?:\$\(git rev-parse --show-toplevel\)[/\\]|\./)?"""
 _CODEX_OUR_HOOK_RE = re.compile(
-    r"""(?:^|[\s"'])(?:\./)?scripts[/\\](?:codex_hook|handoff_session_context)\.py(?=$|[\s"';|&])"""
+    r"""(?:^|[\s"'])""" + _HOOK_ROOT_RE + r"""scripts[/\\](?:codex_hook|handoff_session_context)\.py(?=$|[\s"';|&])"""
 )
 _ANTIGRAVITY_OUR_HOOK_RE = re.compile(
-    r"""(?:^|[\s"'])(?:\./)?scripts[/\\](?:antigravity_hook|handoff_session_context)\.py(?=$|[\s"';|&])"""
+    r"""(?:^|[\s"'])""" + _HOOK_ROOT_RE + r"""scripts[/\\](?:antigravity_hook|handoff_session_context)\.py(?=$|[\s"';|&])"""
 )
 
 
@@ -249,8 +252,12 @@ def is_our_codex_hook(hook: object) -> bool:
 
 
 def is_our_antigravity_hook(hook: object) -> bool:
-    return isinstance(hook, dict) and bool(
-        _ANTIGRAVITY_OUR_HOOK_RE.search(str(hook.get("command") or ""))
+    if not isinstance(hook, dict):
+        return False
+    cmd = str(hook.get("command") or "")
+    # The Windows form holds an absolute path (maybe of a moved folder): known by its text.
+    return bool(_ANTIGRAVITY_OUR_HOOK_RE.search(cmd)) or any(
+        mark in cmd for mark in ("--format antigravity-json", _ANTIGRAVITY_DENY_REASON)
     )
 
 
@@ -263,7 +270,7 @@ def _codex_hook_entries() -> dict:
                 "hooks": [
                     {
                         "type": "command",
-                        "command": f"{py} -I scripts/handoff_session_context.py --format codex-json",
+                        "command": f'{py} -I "{_GIT_ROOT}/scripts/handoff_session_context.py" --format codex-json',
                         "timeout": 10,
                     }
                 ],
@@ -275,7 +282,7 @@ def _codex_hook_entries() -> dict:
                 "hooks": [
                     {
                         "type": "command",
-                        "command": f"{py} -I scripts/codex_hook.py",
+                        "command": f'{py} -I "{_GIT_ROOT}/scripts/codex_hook.py" || exit 2',
                         "timeout": 10,
                     }
                 ],
@@ -306,14 +313,38 @@ def merge_codex_hooks(data: dict) -> dict:
     return merged
 
 
+_ANTIGRAVITY_DENY_REASON = "phase-gate hook could not run; run install-hooks"
+
+
+def _antigravity_commands(windows: bool, root: Path, python_cmd: str) -> "tuple[str, str]":
+    """(SessionStart, PreToolUse) commands. Antigravity lets the call through when a hook
+    fails, so a gate that cannot start answers deny itself. It runs them in sh, or in
+    cmd.exe on Windows (no `$(...)`: use the path known at install time)."""
+    deny = f'{{"decision":"deny","reason":"{_ANTIGRAVITY_DENY_REASON}"}}'
+    if windows:
+        base = f'{python_cmd} -I "{root}\\scripts\\'
+        return (
+            f'{base}handoff_session_context.py" --format antigravity-json',
+            f'{base}antigravity_hook.py" || echo {deny}',
+        )
+    base = f'{_HOST_PYTHON} -I "{_GIT_ROOT}/scripts/'
+    return (
+        f'{base}handoff_session_context.py" --format antigravity-json',
+        f"{base}antigravity_hook.py\" || echo '{deny}'",
+    )
+
+
 def _antigravity_hook_block() -> dict:
-    py = _HOST_PYTHON
+    windows = os.name == "nt"
+    session_cmd, gate_cmd = _antigravity_commands(
+        windows, ROOT, python_command_string() if windows else ""
+    )
     return {
         "enabled": True,
         "SessionStart": [
             {
                 "type": "command",
-                "command": f"{py} -I scripts/handoff_session_context.py --format antigravity-json",
+                "command": session_cmd,
                 "timeout": 10,
             }
         ],
@@ -323,7 +354,7 @@ def _antigravity_hook_block() -> dict:
                 "hooks": [
                     {
                         "type": "command",
-                        "command": f"{py} -I scripts/antigravity_hook.py",
+                        "command": gate_cmd,
                         "timeout": 10,
                     }
                 ],

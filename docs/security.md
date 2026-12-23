@@ -21,7 +21,7 @@
 - 스킬 파일이 세 경로에 복제된다. 내용에 secret을 넣으면 유출면이 세 배가 되므로 스킬에는 비밀을 두지 않는다.
 - 전문 에이전트 정의(`.cursor/agents/` 등)에도 secret을 넣지 않는다. 오케스트레이터가 자식에게 넘기는 입력 패키지에 `.env` 실제 값을 넣지 않는다.
 - 전문 에이전트도 `.cursor/gate.json`을 직접 수정하지 않는다. mutating `gate.sh`는 오케스트레이터만 (승인 지점은 사람 선택 후).
-- 쓰기 차단 훅은 Cursor, Claude Code, Codex(`.codex/hooks.json`, `/hooks` 신뢰 필요), Antigravity(`.agents/hooks.json`)에 있다. git pre-commit은 도구와 관계없이 커밋을 잠근다. Codex `apply_patch` deny가 호스트 버그로 무시되는 환경에서는 pre-commit이 마지막 잠금이다.
+- 쓰기 차단 훅은 Cursor, Claude Code, Codex(`.codex/hooks.json`, `/hooks` 신뢰 필요), Antigravity(`.agents/hooks.json`)에 있다. git pre-commit은 도구와 관계없이 커밋을 잠근다. Codex `apply_patch` deny가 호스트 버그로 무시되는 환경에서는 pre-commit이 마지막 잠금이다. Antigravity는 훅이 실패하면 통과시키므로 훅 명령이 실패 시 직접 deny를 출력한다 (앱의 시간 초과는 막지 못함).
 
 ## Agent workflow
 

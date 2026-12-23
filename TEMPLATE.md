@@ -105,5 +105,5 @@ Large: 채팅에서 Plan 승인 (터미널: `on` → (K2 합의 후) `approve-de
 
 ## 사람 가이드
 
-- 사용법 요약: 원본 템플릿 [`guide.md`](guide.md) (권장: `new-project` 스크립트 — `.cursor/gate.json` 제외 복사 (guide.md는 복사, .gitignore로 로컬 유지), `.gitignore.project` → `.gitignore`, `.vscode/settings.json.project` → `.vscode/settings.json` 로 AI 파일 git·탐색기 제외)
+- 사용법 요약: 원본 템플릿 [`guide.md`](guide.md) (권장: `new-project` 스크립트 — `.cursor/gate.json`·템플릿 전용 파일(`.github/`, 자체 검증·new-project 스크립트) 제외 복사, README·docs는 `.project-skeleton/` 빈 양식 (guide.md는 복사, .gitignore로 로컬 유지), `.gitignore.project` → `.gitignore`, `.vscode/settings.json.project` → `.vscode/settings.json` 로 AI 파일 git·탐색기 제외)
 - 프롬프트·게이트 상세: `docs/ai/agent-workflow.md`

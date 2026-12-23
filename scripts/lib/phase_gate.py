@@ -59,6 +59,29 @@ CODE_PREFIXES = (
     "ios/",
     "android/",
     ".github/workflows/",
+    "components/",
+    "pages/",
+    "api/",
+    "public/",
+)
+
+# Code outside those folders (`index.html`, `main.py`, `myapp/views.py`) is recognised by
+# file name or extension, except in documentation, dot and dependency/build folders.
+CODE_EXTENSIONS = frozenset(
+    "astro c cc cjs cpp cs css cts dart ex exs go gql graphql h hpp htm html ipynb java js jsx "
+    "kt kts less lua mjs mts php prisma proto ps1 py r rb rs sass scala scss sh sql svelte "
+    "swift tf ts tsx vue".split()
+)
+CODE_FILENAMES = frozenset(
+    {
+        "build.gradle", "cargo.toml", "composer.json", "deno.json", "docker-compose.yaml",
+        "docker-compose.yml", "dockerfile", "gemfile", "go.mod", "makefile", "package.json",
+        "pom.xml", "procfile", "pubspec.yaml", "pyproject.toml", "requirements.txt",
+        "tsconfig.json",
+    }
+)
+NON_CODE_DIRS = frozenset(
+    {"docs", "node_modules", "dist", "build", "coverage", "venv", "__pycache__"}
 )
 
 GATE_REL = ".cursor/gate.json"
@@ -294,8 +317,8 @@ def normalize_rel(path: str, root: Path | None = None) -> str:
 
 
 # Gate tooling: Agent edits are blocked while the gate is enabled (human runs `off` first).
-# All of `scripts/` counts (any file, extension, or new subdirectory such as a planted
-# `scripts/json.py` or `scripts/sitecustomize/`): hooks and pre-commit run from there.
+# `scripts/` counts except a project's own files there (see _is_project_script): hooks and
+# pre-commit run from it, so a planted `scripts/json.py` or `scripts/sitecustomize/` must not.
 # `.claude/settings*.json` hold the Claude Code hooks (and `disableAllHooks`); the rest of
 # `.claude/` (skills, agents, isolation worktrees) stays editable.
 GATE_INFRA_DIRS = (".githooks/", ".git/hooks/", ".cursor/hooks/", "scripts/")
@@ -425,7 +448,36 @@ def is_gate_infra_path(path: str, root: Path | None = None) -> bool:
     return _is_infra_rel(rel) or (inner is not None and _is_infra_rel(inner))
 
 
+# First name under scripts/ (before the first dot) that belongs to the template's tooling.
+_TOOLING_STEMS = frozenset(
+    {
+        "antigravity_hook", "claude_hook", "codex_hook", "cursor_hook", "gate",
+        "handoff_session_context", "install-hooks", "install_hooks", "lib", "new-project",
+        "new_project", "phase-gate-check", "site", "sitecustomize", "usercustomize",
+    }
+)
+_STDLIB_NAMES = frozenset(n.casefold() for n in getattr(sys, "stdlib_module_names", ()))
+
+
+def _is_project_script(rel: str) -> bool:
+    """`scripts/seed.py`, `scripts/db/x.sql`: a project's own file, not gate tooling.
+
+    Only names the tooling could never run or import qualify: not a tooling file, not
+    `lib`, no leading `_`/`.`, no glob or variable, and no standard-library module name
+    (`json.py`, `subprocess/`). Python < 3.10 cannot list those names: nothing qualifies.
+    """
+    if not _STDLIB_NAMES or not rel.casefold().startswith("scripts/"):
+        return False
+    first = rel.split("/")[1]
+    stem = first.split(".", 1)[0].casefold()
+    if not re.fullmatch(r"[^\W_][\w-]*", stem) or not re.fullmatch(r"[\w.-]+", first):
+        return False
+    return stem not in _TOOLING_STEMS and stem not in _STDLIB_NAMES
+
+
 def _is_infra_rel(rel: str) -> bool:
+    if _is_project_script(rel):
+        return False
     if rel in (_fold(f) for f in GATE_INFRA_FILES):
         return True
     return any(rel == _fold(d.rstrip("/")) or rel.startswith(_fold(d)) for d in GATE_INFRA_DIRS)
@@ -582,7 +634,8 @@ def _unknown_dir_hits_infra(path: str, root: Path) -> bool:
 
 
 def is_code_path(path: str, root: Path | None = None) -> bool:
-    """True for paths under CODE_PREFIXES (or inside an isolation worktree's copy).
+    """True for paths under CODE_PREFIXES or with a code file name/extension (also inside
+    an isolation worktree's copy).
 
     Judged twice and either match counts: the literal repo-relative path, and the
     `_infra_rel` forms, lexical and kernel-order (`..` collapsed, symlinks resolved, `~`/`$HOME` expanded, case
@@ -616,9 +669,20 @@ def _is_code_rel(rel: str) -> bool:
     rel = _fold(rel)
     if rel in ("src", "apps", "packages", "lib", "app"):
         return True
-    return any(
-        rel == _fold(p.rstrip("/")) or rel.startswith(_fold(p)) for p in CODE_PREFIXES
-    )
+    if any(rel == _fold(p.rstrip("/")) or rel.startswith(_fold(p)) for p in CODE_PREFIXES):
+        return True
+    return _has_code_name(rel)
+
+
+def _has_code_name(rel: str) -> bool:
+    """Repo-relative file recognised by name (`package.json`) or extension (`main.py`)."""
+    if rel.startswith(("/", "~", "..")) or re.match(r"[A-Za-z]:", rel) or set(rel) & set("$`"):
+        return False  # outside the repo, or a place that is not known
+    parts = rel.casefold().split("/")
+    if len(parts) > 1 and (parts[0].startswith(".") or NON_CODE_DIRS & set(parts[:-1])):
+        return False
+    name = parts[-1]
+    return name in CODE_FILENAMES or ("." in name and name.rsplit(".", 1)[1] in CODE_EXTENSIONS)
 
 
 def can_write_code(gate: dict[str, Any]) -> bool:
@@ -2233,14 +2297,61 @@ def _git_config_writes(words: list[str]) -> bool:
     return len(positional) >= 2  # `key value` sets; `key` alone reads
 
 
-def _git_discards(words: list[str]) -> bool:
-    """git stash (push/save/default), reset --hard, clean -x/-X (not dry-run)."""
+def _stash_moves_tooling(root: Path) -> bool:
+    """Would `git stash [-u]` revert or remove gate tooling? Only when git tracks it or sees
+    it as untracked; in a product repo it is git-ignored. Unknown counts as yes."""
+    paths = ["scripts/lib", "scripts/gate.sh", ".githooks", ".cursor/hooks", *GATE_INFRA_FILES[1:]]
+    try:
+        proc = subprocess.run(
+            ["git", "-c", "core.fsmonitor=false", "-C", str(root), "ls-files", "-c", "-o",
+             "--exclude-standard", "--", *paths],
+            capture_output=True, text=True, timeout=3, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return proc.returncode != 0 or bool(proc.stdout.strip())
+
+
+# `find . -name '*.pyc' -delete`: names that are never code, docs or gate tooling.
+_JUNK_PATTERNS = frozenset(
+    {"*.pyc", "*.pyo", "*.log", "*.tmp", "*.swp", "*.bak", "*.orig", "*~", ".DS_Store", "Thumbs.db"}
+)
+
+
+def _find_deletes_junk_only(words: list[str]) -> bool:
+    """`find ROOT... [-type f] -name <junk> [-print] -delete`, nothing else, in that order."""
+    if _cmd(words) != "find" or words[-1] != "-delete":
+        return False
+    i = 1
+    while i < len(words) and not words[i].startswith(("-", "(", "!", ")", ",")):
+        i += 1
+    expr = words[i:-1]
+    named = False
+    while expr:
+        if expr[:2] == ["-type", "f"]:
+            expr = expr[2:]
+        elif expr[0] == "-print":
+            expr = expr[1:]
+        elif expr[0] == "-name" and len(expr) > 1 and expr[1] in _JUNK_PATTERNS:
+            named, expr = True, expr[2:]
+        else:
+            return False
+    return named
+
+
+def _git_discards(words: list[str], root: Path) -> bool:
+    """git stash (push/save/default) that touches gate tooling, reset --hard, clean -x/-X
+    (not dry-run)."""
     i = _git_sub_index(words)
     if i >= len(words):
         return False
     sub, rest = words[i], words[i + 1 :]
     if sub == "stash":
-        return not rest or rest[0].startswith("-") or rest[0] in ("push", "save")
+        if rest and not rest[0].startswith("-") and rest[0] not in ("push", "save"):
+            return False
+        short = "".join(a[1:] for a in rest if a.startswith("-") and not a.startswith("--"))
+        takes_ignored = "a" in short or any(a.startswith("--a") for a in rest)
+        return takes_ignored or _stash_moves_tooling(root)
     if sub == "reset":
         return "--hard" in rest
     if sub == "clean":
@@ -2407,9 +2518,11 @@ def shell_disables_gate(
         return True
     for seg, dirs, unknown in walked:
         if _cmd(seg.words) == "git" and (
-            _git_discards(seg.words) or _git_config_writes(seg.words)
+            _git_discards(seg.words, root) or _git_config_writes(seg.words)
         ):
             return True
+        if _find_deletes_junk_only(seg.words):
+            continue
         code = set(_code_strings(seg))
         for path in _write_candidates(seg):
             if not path or _is_fd_target(path):

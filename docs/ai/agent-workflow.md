@@ -12,7 +12,7 @@
 |----|------|
 | Rules | AI가 지킬 원칙 (`.cursor/rules/`) |
 | Skills | 킥오프·Phase·gate 절차 (`.cursor/skills/` · `.claude/skills/` · `.agents/skills/`) |
-| Hooks | Cursor: `.cursor/hooks.json` (gate + sessionStart handoff). Claude Code: `.claude/settings.json` (PreToolUse gate + SessionStart handoff). Codex·Antigravity: `AGENTS.md` |
+| Hooks | Cursor: `.cursor/hooks.json` (gate + sessionStart handoff). Claude Code: `.claude/settings.json` (PreToolUse gate + SessionStart handoff). Codex: `.codex/hooks.json`, Antigravity: `.agents/hooks.json` (둘 다 PreToolUse gate + SessionStart handoff. Codex는 첫 사용 때 `/hooks`에서 신뢰) |
 | Docs | 프로젝트 지식 |
 | Plans | 전체 Plan + Phase 상세 계획 |
 | Tests | AI 검증 + 사용자 테스트 |
@@ -29,7 +29,7 @@
 ## 역할 Skill (시니어 관점)
 
 한 **채팅**을 쓰되, 단계가 되면 오케스트레이터(`project-kickoff` / `delivery-phase` / `phase-gate`)가 해당 **전문 에이전트**를 띄운다.  
-역할 Skill(`senior-*`)은 Quality bar다. 기획·디자인·개발·QA·보안 **본문은 그 에이전트가 쓴다**. 오케스트레이터가 Skill만 바꿔 본문을 쓰는 것은 실패. Marketplace 다중 봇은 아니다. 합의: `.cursor/plans/specialist-agents-design.md`.
+역할 Skill(`senior-*`)은 Quality bar다. 기획·디자인·개발·QA·보안 **본문은 그 에이전트가 쓴다**. 오케스트레이터가 Skill만 바꿔 본문을 쓰는 것은 실패. Marketplace 다중 봇은 아니다.
 
 | Skill | 한글 | 주 관점 | 주 산출물 |
 |-------|------|---------|-----------|
@@ -60,7 +60,7 @@
 지정이 없으면 위 표 / 킥오프 매핑을 쓴다 (Large 기준. Small·Medium의 에이전트 구성은 `delivery-phase` § Task size). 역할 명시 호출 규칙은 Small·Medium에도 동일.  
 사람용 예시·FAQ: [`guide.md`](../../guide.md) §2-3 (프로토콜 파일은 Implement에서 맞춤).
 
-목록·트리거: `.cursor/skills/README.md`. 합의된 설계: `.cursor/plans/specialist-agents-design.md`.
+목록·트리거: `.cursor/skills/README.md`.
 
 ## 계획의 층
 
@@ -70,7 +70,7 @@
 | Phase Plan | 필수 기능을 Delivery Phase 1…N으로 분할 | 킥오프 K4 |
 | Phase 상세 Plan | 해당 Phase를 **어떻게** 구현할지 (6단계 중 3번) | 각 Phase |
 
-결정: [`docs/decisions/001-kickoff-design-first.md`](../decisions/001-kickoff-design-first.md).
+작은 새 제품은 K1 뒤에 **간이 킥오프**(설계+Plan 한 번에 승인)로 간다. 기준: `delivery-phase` § Task size.
 
 ## 표준 흐름
 
@@ -88,7 +88,7 @@
 | 크기 | 흐름 |
 |------|------|
 | Small | Implement → Verify (spawn 없음, 민감 변경 시 보안 1회) |
-| Medium | Explore → 짧은 Plan → Implement → Verify (보안 1회, Review 없음) |
+| Medium | Explore → 짧은 Plan → Implement → Verify (보안 1회, Review 없음). 작은 새 제품의 간이 킥오프 포함 |
 | Large / 킥오프 | K1–K4 후 Phase Plan 승인, **Phase마다 6단계** |
 
 ### Phase 0 vs Delivery Phase vs 킥오프
@@ -188,7 +188,7 @@ AskQuestion: `Phase N을 직접 플레이해 보신 결과는 어떤가요?`
 
 | 상황 | 명령 |
 |------|------|
-| Large 리셋 (설계 미합의) | `./scripts/gate.sh on` |
+| Large 시작·리셋 (설계 미합의. 킥오프 K1 끝에 AI가 실행) | `./scripts/gate.sh on` |
 | 전체 설계 합의 | `./scripts/gate.sh approve-design` |
 | Phase Plan 단계로 | `./scripts/gate.sh kickoff phase_plan` |
 | 전체 Plan 승인 (`design_approved` 필요) | `./scripts/gate.sh approve-plan` |
@@ -306,7 +306,7 @@ AI 결과·보안 점검 결과·직접 확인 가이드(실행·확인·기대)
 
 - ❌ 프로젝트 전체 / docs 전부 읽기
 - ✅ 현재 Phase·현재 단계 관련만
-- **Phase 경계:** `next-phase` / `approve-plan` → `.cursor/handoff.md`. 새 Chat은 **권장**(토큰 절약). **Cursor:** Deeplink + `sessionStart`. **Claude Code:** `SessionStart` (`.claude/settings.json`). **Codex·Antigravity:** Start prompt + `AGENTS.md` handoff 규칙. 같은 채팅 이어가기는 Start prompt 붙여넣기.
+- **Phase 경계:** `next-phase` / `approve-plan` → `.cursor/handoff.md`. 새 Chat은 **권장**(토큰 절약). **Cursor:** Deeplink + `sessionStart`. **Claude Code:** `SessionStart` (`.claude/settings.json`). **Codex·Antigravity:** `SessionStart` 훅 (`.codex/hooks.json`, `.agents/hooks.json`), 안 돌면 Start prompt. 같은 채팅 이어가기는 Start prompt 붙여넣기.
 - 수동: `./scripts/gate.sh handoff` · `./scripts/gate.sh handoff-url`
 
 ## Phase 0 (조건부)

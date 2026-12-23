@@ -4,7 +4,7 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "\"$(command -v python3 || command -v python || echo python3)\" -I scripts/handoff_session_context.py --format antigravity-json",
+        "command": "\"$(command -v python3 || command -v python || echo python3)\" -I \"$(git rev-parse --show-toplevel)/scripts/handoff_session_context.py\" --format antigravity-json",
         "timeout": 10
       }
     ],
@@ -14,7 +14,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$(command -v python3 || command -v python || echo python3)\" -I scripts/antigravity_hook.py",
+            "command": "\"$(command -v python3 || command -v python || echo python3)\" -I \"$(git rev-parse --show-toplevel)/scripts/antigravity_hook.py\" || echo '{\"decision\":\"deny\",\"reason\":\"phase-gate hook could not run; run install-hooks\"}'",
             "timeout": 10
           }
         ]

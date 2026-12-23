@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$(command -v python3 || command -v python || echo python3)\" -I scripts/handoff_session_context.py --format codex-json",
+            "command": "\"$(command -v python3 || command -v python || echo python3)\" -I \"$(git rev-parse --show-toplevel)/scripts/handoff_session_context.py\" --format codex-json",
             "timeout": 10
           }
         ]
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$(command -v python3 || command -v python || echo python3)\" -I scripts/codex_hook.py",
+            "command": "\"$(command -v python3 || command -v python || echo python3)\" -I \"$(git rev-parse --show-toplevel)/scripts/codex_hook.py\" || exit 2",
             "timeout": 10
           }
         ]

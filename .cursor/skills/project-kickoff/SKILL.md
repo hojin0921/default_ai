@@ -1,8 +1,9 @@
 ---
 name: project-kickoff
 description: >-
-  Large kickoff: question round, then overall design agreement, then docs,
-  then Delivery Phase Plan. Never implement. Use when the user describes a
+  New product kickoff: question round, then size. Large: overall design
+  agreement, docs, Delivery Phase Plan (never implement). Small new product:
+  one combined design+plan (간이 킥오프). Use when the user describes a
   project to build, lists must-have features, or starts a new product.
 ---
 
@@ -25,7 +26,7 @@ The launched agent must meet that role skill’s **Quality bar**.
 
 ## Instructions
 
-Treat the request as **Large / kickoff**. Do **not** implement app code.  
+Start every new product with K1, whatever its size. The size is fixed at the end of K1 (**크기 확정**): Large → K2–K4, small → **간이 킥오프**. Do **not** implement app code during kickoff.  
 Do **not** skip to K4. Do **not** write a Phase Plan during K1.
 
 **First K1 reply:** show a short friendly **시작 가이드** (`guide.md` §3-0). If they already described the product, use it—do not make them paste the template. Map the first prompt onto §3-0 fields. Skip a field only when the answer is **specific** (who, what done looks like, must-have cut, surface, data/auth, Out). Vague adjectives are holes. Then ask **exactly one** question for the first remaining hole (AskQuestion). If every §3-0 field is already specific, go to the 이해 요약 without extra questions. The 이해 요약 still restates every checklist item. Tone: kind, short, Korean.
@@ -99,11 +100,29 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Docume
    - Do **not** ask frontend/backend/DB languages here. That is **구현 직전** (`delivery-phase` Stack pick — **contextual** options from design). If they already named a stack in the first prompt, record it; otherwise leave Stack as **미정**.  
 3. Do **not** write `.cursor/plans/` Phase Plan, `docs/` body, or `src/`.
 4. Go to the 이해 요약 only when every checklist item has a specific answer **or** a stated default. Do not end K1 after 4–7 broad questions if holes remain. Do not treat a short question round as permission to leave a hole.  
-   Then summarize **every** checklist item (구체 답 또는 명시한 기본값), then the **한눈 그림 블록** (Mermaid + 글 흐름) in this reply, then continue to **K2 in the same turn** without asking. The human corrects a wrong understanding at the K2 choice. Mark every stated default as `(기본값)` so it is easy to spot.
+   Then summarize **every** checklist item (구체 답 또는 명시한 기본값), then the **한눈 그림 블록** (Mermaid + 글 흐름) in this reply, then **크기 확정** below and continue in the same turn without asking. The human corrects a wrong understanding at the next choice. Mark every stated default as `(기본값)` so it is easy to spot.
 
    If still ambiguous after the cap or ~2 “제안해” loops on the same hole, state defaults for the rest and proceed to K2.
 
-### K2 Design
+### 크기 확정 (K1 직후, 같은 턴)
+
+1. 이해 요약 뒤에 한 줄로 알린다: `크기: Medium(간이 킥오프) | Large — <이유>. 바꾸려면 말씀해 주세요.`
+   - **간이 킥오프**: 화면 1–2개, 한 Phase로 끝남, 서버·로그인·DB 스키마·외부 연동 없음을 **모두** 만족.
+   - 하나라도 아니거나 애매하면 **Large**.
+2. `./scripts/gate.sh status`를 본다.
+   - 꺼져 있고 Large → Agent가 바로 `./scripts/gate.sh on` (승인이 아니라 잠금을 거는 일이라 묻지 않는다). 그다음 K2.
+   - 꺼져 있고 간이 → 그대로 둔다.
+   - 이미 켜져 있고 이번 킥오프의 것이 아니면(다른 Phase 진행 중) → `on`/`off` 하지 말고 이어갈지 새로 시작할지 묻는다.
+
+### 간이 킥오프 (Medium)
+
+1. `delivery-phase` Medium 에이전트로 **짧은 설계+Plan 한 파일** `.cursor/plans/<short-name>.md`를 만든다: 목표·In/Out, 화면과 흐름, 저장 데이터, 파일·순서, 테스트, 직접 확인 가이드 초안. 화면이 있으면 `senior-design` 짧은 스펙 포함. K2 설계 파일·K3·K4를 따로 만들지 않는다.
+2. **한눈 그림** + **지금 볼 곳** 뒤에 묻는다 (승인 1회): `1. 이대로 만들기` / `2. 수정` / `3. 보류` / `4. Large로 나눠서 진행`.
+   - 4 → `./scripts/gate.sh on` 후 K2. 이 파일 내용을 설계 초안의 입력으로 쓴다.
+3. 승인 후 Stack pick → 구현 → 검증(`senior-qa` ∥ `senior-security` 1회) → 결과 확인 1회. `docs/product.md`·`docs/architecture.md`·README는 구현과 함께 짧게 채운다.
+4. 도중에 서버·로그인·스키마나 두 번째 Phase가 필요해지면 멈추고 `크기 올림`을 묻는다.
+
+### K2 Design (Large)
 
 1. Launch **`senior-architect`** (structure, data, boundaries). Then **`senior-pm`** — **설계 검수** (`delivery-phase` § Explore design review와 동일: verdict · 보완 질문 · architect delta · PM 재검수). If the product has **UI**, launch **`senior-design`** for UX outline (flows, screen list — not final Implement spec). Orchestrator does not write K2 body.
 2. Create `.cursor/plans/<short-name>-design.md` from `.cursor/plans/_design-template.md` from specialist output.  
@@ -148,7 +167,7 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Docume
 
 ## Out of scope
 
-- Writing application code under `src/` (or equivalent)
-- Skipping K1–K3
+- Writing application code before the approval (Large: Phase detail Plan, 간이: the combined plan)
+- Skipping K1, or K2–K3 when the size is Large
 - Skipping to Implement
 - Editing `.cursor/gate.json` directly, or passing a human approval point (K2, K4) without an explicit human chat choice

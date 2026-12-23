@@ -57,9 +57,10 @@ flowchart TB
 |------|------|
 | **Large / 킥오프** | 위 그림 전체 |
 | **Medium** | Explore → 짧은 Plan → Implement → Verify (에이전트 4개 안팎, 보안 1회, 승인 2회) |
+| **작은 새 제품 (간이 킥오프)** | K1 질문 → 설계+Plan 한 파일 승인 → Implement → Verify (Medium과 같은 에이전트·보안, 승인 2회) |
 | **Small** | Implement → Verify (에이전트 없음, 민감 변경일 때만 보안 1회, 승인 1회) |
 
-크기 기준·세부는 `delivery-phase` Skill § Task size. **기본은 Small/Medium.** 버그·작은 변경은 Small, 기능 하나는 Medium. 새 제품·필수 기능·여러 Phase만 Large. 애매하면 한 단계 위. 속도를 위해 Quality bar·테스트·직접 확인을 낮추지 않습니다. 작업 중 크기가 커지면 AI가 멈추고 올릴지 묻습니다.
+크기 기준·세부는 `delivery-phase` Skill § Task size. **기본은 Small/Medium.** 버그·작은 변경은 Small, 기능 하나는 Medium. 새 제품은 K1 질문 뒤에 정한다: 화면 1–2개·한 Phase·서버/로그인/스키마/외부 연동 없음이면 간이 킥오프, 아니면 Large. AI가 첫 응답(새 제품은 K1 끝)에 `크기:`를 알리니 다르면 말하면 됩니다. 애매하면 한 단계 위. 속도를 위해 Quality bar·테스트·직접 확인을 낮추지 않습니다. 작업 중 크기가 커지면 AI가 멈추고 올릴지 묻습니다.
 
 ---
 
@@ -197,7 +198,7 @@ flowchart LR
 |------|--------|-----------|--------------|
 | **Cursor** | Deeplink (`handoff-url`) | `sessionStart` (`.cursor/hooks.json`) | 링크 클릭 → 전송 확인 |
 | **Claude Code** | — | `SessionStart` (`.claude/settings.json`) | 새 세션 또는 `/clear` (또는 Start prompt 붙여넣기) |
-| **Codex / Antigravity** | — | `AGENTS.md` (첫 턴 handoff 읽기) | 새 Agent chat + Start prompt 붙여넣기 |
+| **Codex / Antigravity** | — | `SessionStart` (`.codex/hooks.json` · `.agents/hooks.json`). 안 돌면 `AGENTS.md`대로 첫 턴에 읽음 | 새 Agent chat (Codex는 첫 사용 때 `/hooks`에서 신뢰). 요약이 없으면 Start prompt 붙여넣기 |
 
 **공통 흐름**
 
@@ -232,7 +233,7 @@ flowchart LR
 1. **Python 3.8+** — [python.org](https://www.python.org/downloads/) 또는 `brew install python`  
    - 터미널에서 **`python3`** 가 PATH에 있어야 한다. (`python`만 있거나 없으면 `install-hooks` 전에 확인)  
 2. **Git** — Xcode Command Line Tools (`xcode-select --install`) 또는 Homebrew `git`  
-3. **Cursor** (또는 Claude Code / Codex / Antigravity) — Phase Gate **쓰기 차단**은 Cursor(`.cursor/hooks.json`)와 Claude Code(`.claude/settings.json` PreToolUse)
+3. **Cursor** (또는 Claude Code / Codex / Antigravity) — Phase Gate **쓰기 차단**은 네 도구 모두 훅으로 한다 (Codex는 `/hooks`에서 신뢰 필요)
 
 **PATH 확인 (새 터미널에서):**
 
@@ -322,11 +323,12 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 
 - **부모 폴더** (예: `~/Desktop` · `%USERPROFILE%\Desktop`)와 **새 프로젝트 이름**을 물어본다  
 - **폴더가 없으면 생성**, **있으면 그 안에** 템플릿 복사 (이전 실패로 일부만 있어도 재실행 가능)  
-- `.git` · `.cursor/gate.json`(템플릿 개발 상태) 제외하고 복사 (`guide.md`는 복사, `.gitignore`로 로컬 유지)  
+- `.git` · `.cursor/gate.json`(템플릿 개발 상태) · 템플릿 전용 파일(`.github/`, `scripts/_verify_phase_gate.py`, `new-project` 스크립트) 제외하고 복사 (`guide.md`는 복사, `.gitignore`로 로컬 유지)  
 - **`.gitignore.project` → `.gitignore`** 로 교체 (AI·gate 파일은 git 제외, `src/` · `docs/` 등만 커밋)  
 - **`.vscode/settings.json.project` → `.vscode/settings.json`** 로 교체 (Cursor 왼쪽 탐색기에서 AI 파일 숨김). 적용 후 **창 새로고침** (`Cmd+Shift+P` → `Developer: Reload Window`)  
+- **`README.md`·`docs/`** 는 빈 양식(`.project-skeleton/`)으로 시작. 킥오프·구현 때 채운다  
 - `git init` → 훅 설치 → gate status 까지 자동 실행  
-- **이미 파일이 있는 폴더**면 병합: `.gitignore`는 없는 줄만 추가, `README.md`·`.vscode/settings.json`은 유지, `.claude/settings.json`·`.cursor/hooks.json`은 백업 후 유지(install-hooks가 우리 훅만 병합), 나머지 겹치는 파일은 `.template-backup-<시각>/`에 백업 후 덮어씀. 심볼릭 링크·폴더 밖 경로·같은 이름 폴더는 건드리지 않고 목록을 출력하며, git init·install-hooks·gate status 없이 종료 코드 1  
+- **이미 파일이 있는 폴더**면 병합: `.gitignore`는 없는 줄만 추가, `AGENTS.md`·`CLAUDE.md`는 기존 규칙을 위에 두고 템플릿 규칙을 표시 구역(`ai-template:start`~`end`)으로 뒤에 추가(다시 실행하면 그 구역만 갱신), `README.md`·`.vscode/settings.json`·`.env.example`·`.cursorignore`는 유지, `.claude/settings.json`·`.cursor/hooks.json`은 백업 후 유지(install-hooks가 우리 훅만 병합), 나머지 겹치는 파일은 `.template-backup-<시각>/`에 백업 후 덮어씀. 심볼릭 링크·폴더 밖 경로·같은 이름 폴더는 건드리지 않고 목록을 출력하며, git init·install-hooks·gate status 없이 종료 코드 1  
 - Python은 `python3` → `python` 순으로 찾는다 (Windows `.cmd`/`.ps1`은 `py -3` 우선)  
 
 ### 클론만 한 경우 (한 번)
@@ -356,9 +358,15 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 **macOS / Linux (rsync 있을 때)**
 
 ```bash
-rsync -a --exclude='.git' --exclude='.cursor/gate.json' \
+# 빈 새 폴더에만. 이미 파일이 있으면 덮어쓰므로 new-project 스크립트를 쓴다
+rsync -a --exclude='.git' --exclude='.cursor/gate.json' --exclude='.cursor/handoff.md' \
+  --exclude='.env' --exclude='.env.local' --exclude='.claude/settings.local.json' \
+  --exclude='/.github' --exclude='/docs/decisions/0*' \
+  --exclude='/scripts/_verify_phase_gate.py' --exclude='/scripts/new[-_]project*' \
   /path/to/default_ai/ /path/to/my-new-project/
 cd /path/to/my-new-project
+cp .project-skeleton/README.project.md README.md   # 제품 README 빈 양식 ({{PROJECT_NAME}}은 이름으로 바꾼다)
+cp -R .project-skeleton/docs/. docs/               # 제품 docs 빈 양식
 cp .gitignore.project .gitignore   # AI 파일(.cursor/, AGENTS.md 등) git 제외
 mkdir -p .vscode && cp .vscode/settings.json.project .vscode/settings.json   # 탐색기 숨김
 git init
@@ -369,11 +377,13 @@ git init
 **Windows (탐색기 또는 PowerShell)**
 
 1. 템플릿 폴더 내용을 새 폴더에 복사한다.  
-2. **제외:** `.git` 폴더 · `.cursor/gate.json`  
+2. **제외:** `.git`·`.github` 폴더 · `.cursor/gate.json` · `.env` · `scripts/_verify_phase_gate.py` · `scripts/new-project.*`·`new_project.py`  
 3. 새 폴더에서 `.gitignore.project` → `.gitignore`, `.vscode/settings.json.project` → `.vscode/settings.json` 복사  
 4. 새 폴더에서:
 
 ```powershell
+Copy-Item .project-skeleton/README.project.md README.md
+Copy-Item -Recurse -Force .project-skeleton/docs/* docs/
 Copy-Item .gitignore.project .gitignore
 New-Item -ItemType Directory -Force .vscode | Out-Null
 Copy-Item .vscode/settings.json.project .vscode/settings.json
@@ -715,8 +725,31 @@ K1(질문 라운드)에서는 프론트·백·DB를 묻지 않는다.
 강제 검사의 진실 원천은 Plan Status가 아니라 **게이트 상태 파일**(`.git/phase-gate.json` 미러, 보기용 `.cursor/gate.json`)이다.  
 승인 지점: **채팅에서 명시 선택 → AI가 `./scripts/gate.sh` 실행**. 자동 구간: 단계가 끝나면 AI가 바로 실행. 또는 사람이 같은 명령을 터미널에서 실행.
 
-정확히는 `.git/phase-gate.json`(미러)이 원본이고 `.cursor/gate.json`은 보기용 사본이다(git 추적 안 함). 둘 다 `gate.sh`만 쓴다. 그래서 `git stash`·`checkout`·`reset`이나 `.cursor` 삭제로는 게이트가 꺼지지 않고, 미러가 깨지면 모두 잠긴 상태(fail-closed)가 되며 `gate.sh` 상태 변경 명령 하나로 복구된다. 게이트가 켜져 있으면 게이트 도구(`.githooks/`, `.git/hooks/`, `.git/config`와 `git config` 쓰기, `.cursor/hooks/`, `.cursor/hooks.json`, `.claude/settings.json`·`.claude/settings.local.json`, `~/.claude/settings.json`, `scripts/` 아래 전부(새 파일·폴더 포함)) 수정도 막히므로, 도구를 고칠 때는 먼저 `gate.sh off`.  
-남은 위험(best-effort): 이 훅은 best-effort 셸 해석이며 같은 사용자 권한의 의도적 우회를 완전히 막지 못한다. 상대 경로는 이제 저장소 루트·훅 payload `cwd`·`cd`/`pushd`/`Set-Location` 대상 전부에서 판정하므로 `cd .git; rm phase-*` → `cd .cursor; rm g*` 같은 2단계 삭제와 `cd .claude && echo > settings.local.json`은 막힌다(`cd "$X"`·`cd -`처럼 위치를 모르면 게이트 on일 때 보호 파일 이름과 겹치는 경로를 보수적으로 차단). 같은 명령 안의 우회도 판정한다: 폴더 내용 복사(`cd .git && cp -R /tmp/f/. .`, `rsync -a /tmp/f/ .`, `ditto`, `cp -t`)는 대상 폴더 자체를, 링크(`ln -s scripts s`, 하드링크, `cp -s/-l`)는 링크 원본을, 압축 해제(`tar -x`·`bsdtar`·`unzip`·`cpio -i/-p`)는 `-C`/`-d`/`-D` 폴더(없으면 현재 폴더)를, `find … -delete/-exec/-execdir/-ok`는 검색 루트를 쓰기 대상으로 본다. 저장소 루트 자체는 대상에서 빼고, 대신 복사 원본 폴더의 최상위 이름을 검사한다(원본을 읽을 수 없거나 압축 해제·`find .`처럼 이름을 모르면 게이트 on일 때 차단). 홈 외 `$VAR`·`${VAR}`·백틱 경로는 게이트 on일 때 변수 뒤 부분이 보호 경로 이름과 겹치면 차단한다(`D=scripts; echo > $D/lib/gate_hook.py`, 변수만인 `rm -rf $D`도 차단). 게이트 on에서는 다음 구문 자체를 차단한다(정밀 해석 없이 포괄 차단): 작은따옴표 밖 `$(…)`·`<(…)`·`>(…)`·백틱이 쓰기 명령(cp·mv·rm·ln·install·rsync·ditto·tar·unzip·cpio·tee·dd·truncate·touch·mkdir·chmod·`sed -i`·`perl -i`·`>`/`>>` 등)과 한 명령에 있을 때(`bash -c`·`eval` 안이면 작은따옴표도 무시), 저장소 루트로 들어가는 폴더 내용 복사(`cp -R src/. .`, `rsync src/ .`)가 같은 명령의 다른 쓰기와 함께 있을 때(원본 채우기·`ln -sfn` TOCTOU), `find … -exec/-execdir/-ok/-okdir`와 `xargs`·`parallel`이 쓰기 명령·셸·인터프리터·`sed|perl -i`를 실행할 때, `tar`/`bsdtar`/`gtar`의 `-P`·`-s`·`--absolute-names`·`--transform`·`--xform`, `unzip -:`/`-^`, `--no-absolute-filenames` 없는 `cpio -i/-p`, 그리고 대상이 루트나 보호 폴더인 `rsync --files-from`·`--include-from`·`-R`/`--relative`. 이 때문에 게이트 on에서는 `echo x > $(mktemp)`, `find src -exec rm {} +`, `ls | xargs rm`, `mkdir -p b && cd b && cp -R ../t/. .`, `tar -xpsf …`도 막힌다(읽기용 `echo $(date)`, `git log --since=$(date +%F)`, `find … -exec grep`, `xargs grep`, `tar -tf`는 허용). 게이트 off에는 이 규칙들이 적용되지 않는다. 그래도 탐지하지 못하는 것: 알 수 없는 디렉터리나 변수 뒤에서 보호 파일과 이름이 겹치지 않는 새 파일 생성(`echo > $OUT/app.py`는 허용), 변수로 만든 앱 코드 경로(`D=src; echo > $D/a.ts`는 코드 게이트를 못 봄), 별도 명령 사이 TOCTOU(한 Bash 호출에서 백그라운드 작업 `sleep 5 && cp /tmp/p/* /tmp/empty/ &`를 띄우고 다음 호출에서 `cp -R /tmp/empty/. .` — 판정 시점에는 원본이 비어 있음), `tar -cf`·`7z`·`git apply`/`patch`가 쓰는 파일, PATH 앞의 가짜 `python3`, 난독화한 인라인 코드·스크립트 파일을 거친 쓰기. 게이트 off일 때(Low): `cd "$X"`·`cd -`처럼 위치를 모르는 `cd` 뒤의 게이트 파일 삭제(`cd "$X" && rm phase-*`)와 저장소 루트에서의 압축 해제·`find . -delete`, `$(…)`로 만든 경로(`cp x $(echo .git)/phase-*`), `find … -exec rm -rf .git`처럼 `-exec` 인자로만 나오는 경로는 게이트 파일 보호 판정에서 빠진다. Cursor 훅(Low): 워치독 시간 초과와 정상 응답이 겹치면 JSON이 두 번 출력될 수 있다(Cursor가 어떤 쪽을 읽을지 보장 없음). Claude Code PreToolUse 훅(Bash·PowerShell·Monitor·Write·Edit·MultiEdit·NotebookEdit)도 같은 판정을 쓰며, 훅 오류 시 항상 차단한다(게이트 off여도). 훅은 7초 안에 답하지 못하면 스스로 차단한다(Claude: 종료 코드 2, Cursor: deny; POSIX는 SIGALRM 백업). Claude Code 쪽 남은 위험: MCP 쓰기 도구(`mcp__*`)는 검사하지 않음, 사람이 `/hooks`·`/config`나 직접 편집으로 `disableAllHooks`를 켜면 꺼짐(`install-hooks`가 `.claude/settings*.json`에서 발견하면 경고), `install-hooks` 뒤 새 세션 전까지 미적용, PowerShell 문법은 best-effort. PowerShell `-EncodedCommand`(`-enc`·`-e`·`-ec` 등)는 내용을 판정할 수 없어 게이트 off여도 항상 차단한다.
+정확히는 `.git/phase-gate.json`(미러)이 원본이고 `.cursor/gate.json`은 보기용 사본이다(git 추적 안 함). 둘 다 `gate.sh`만 쓴다. 그래서 `git stash`·`checkout`·`reset`이나 `.cursor` 삭제로는 게이트가 꺼지지 않고, 미러가 깨지면 모두 잠긴 상태(fail-closed)가 되며 `gate.sh` 상태 변경 명령 하나로 복구된다. 게이트가 켜져 있으면 게이트 도구(`.githooks/`, `.git/hooks/`, `.git/config`와 `git config` 쓰기, `.cursor/hooks/`, `.cursor/hooks.json`, `.claude/settings.json`·`.claude/settings.local.json`, `~/.claude/settings.json`, `scripts/`의 게이트 도구) 수정도 막히므로, 도구를 고칠 때는 먼저 `gate.sh off`.
+
+**게이트 on에서 막히는 것과 되는 것 (제품 작업 기준)**
+
+- **코드로 보는 파일** (Plan 승인 전 쓰기 차단): `src/`·`app/`·`components/`·`pages/`·`api/`·`public/` 등 코드 폴더 전부와, 그 밖의 위치라도 코드 확장자(`.py` `.ts` `.html` `.css` `.sql` …)나 `package.json`·`Dockerfile` 같은 파일. `docs/`와 `.cursor/` 등 점(.) 폴더의 확장자는 보지 않는다.
+- **`scripts/`**: 게이트 도구, `lib/`, `_`로 시작하는 이름, Python 표준 모듈과 같은 이름(`json.py`)은 막힌다. 그 외 제품 스크립트(`scripts/seed.py`, `scripts/db/…`)는 일반 코드처럼 Plan 승인 뒤 쓸 수 있다. 셸로 폴더에 복사(`cp x scripts/`)하면 이름을 몰라 막히니 파일 이름까지 쓴다. (Python 3.9 이하는 `scripts/` 전부 막힘)
+- **`git stash`**: 게이트 도구가 git 추적 대상이 아닌 제품 저장소에서는 된다. `-a`/`--all`과 이 템플릿 저장소에서는 막힌다. `git reset --hard`는 항상 막힌다.
+- **정리 명령**: `find . -name '*.pyc' -delete`처럼 `-name` 뒤가 `*.pyc` `*.pyo` `*.log` `*.tmp` `*.swp` `*.bak` `*.orig` `*~` `.DS_Store` `Thumbs.db`이고 `-delete`가 맨 끝이면 된다.
+- **되돌아가기**: `advance explore|document|plan`을 하면 상세 Plan·디자인 승인이 지워진다. 다시 승인해야 구현할 수 있다.
+
+**포괄 차단 (게이트 on, 정밀 해석 없이 막음)**
+
+- 쓰기 명령(`cp`·`mv`·`rm`·`tar`·`sed -i`·`>` 등)과 `$(…)`·백틱·`<(…)`이 한 명령에 있을 때. 예: `echo x > $(mktemp)`. 값을 먼저 확인한 뒤 따로 쓴다. 읽기(`echo $(date)`)는 된다.
+- `find … -exec`·`xargs`·`parallel`이 쓰기 명령이나 셸을 실행할 때. `xargs grep` 같은 읽기는 된다.
+- 저장소 루트로 폴더 내용을 복사하면서 다른 쓰기도 할 때, 루트에서 압축 해제할 때, `tar -P`·`--transform`, `rsync --files-from`·`-R` 등 대상 경로를 바꾸는 옵션.
+- 위치를 모르는 경로(`cd "$X"`, `$D/…`)가 보호 파일 이름과 겹칠 때. PowerShell `-EncodedCommand`는 게이트 off여도 막는다.
+
+**남은 위험 (best-effort)**: 훅은 셸 명령을 추정해서 판정하므로 같은 사용자 권한의 의도적 우회를 완전히 막지 못한다.
+
+- 못 보는 것: 변수로 만든 코드 경로(`D=src; echo > $D/a.ts`), 목록에 없는 확장자·위치의 코드, 여러 명령에 나눈 바꿔치기, `git apply`·`patch`·`7z`가 쓰는 파일, 스크립트 파일이나 난독화한 코드를 거친 쓰기, PATH 앞의 가짜 `python3`.
+- 게이트 off일 때: 위치를 모르는 `cd` 뒤의 게이트 파일 삭제, 루트에서의 압축 해제·`find . -delete`, `$(…)`로 만든 경로는 게이트 파일 보호 판정에서 빠진다.
+- 훅은 7초 안에 답하지 못하면 차단한다. Codex·Antigravity는 훅을 시작하지 못해도 차단하도록 명령을 써 두었다. 단, Antigravity 앱이 시간 초과로 훅을 끊으면 통과된다.
+- Claude Code: MCP 쓰기 도구(`mcp__*`)는 검사하지 않는다. `disableAllHooks`를 켜면 꺼진다(`install-hooks`가 경고). `install-hooks` 뒤 새 세션부터 적용된다.
+- Cursor: 시간 초과와 정상 응답이 겹치면 JSON이 두 번 출력될 수 있다.
+
 **마이그레이션 (다른 PC에서 `gate.json` 추적 해제 커밋을 pull할 때):**
 - 그 PC의 `git status`에 `.cursor/gate.json`이 **M**(수정됨)이면 pull이 `would be overwritten by merge`로 실패한다. 순서: `cp .cursor/gate.json ~/gate.keep && git checkout -- .cursor/gate.json && git pull` → `cp ~/gate.keep .cursor/gate.json && ./scripts/install-hooks.sh` (그 상태로 미러가 만들어짐).
 - **M이 아니면** pull이 로컬 `gate.json`을 지운다 → `./scripts/install-hooks.sh` 후 `./scripts/gate.sh status`로 확인하고, 쓰던 중이었다면 `gate.sh`로 다시 설정.
@@ -839,11 +872,11 @@ Phase 2 Verify에서 로그인이 실패해.
 | 상황 | 명령 |
 |------|------|
 | 현재 상태 | `./scripts/gate.sh status` |
-| Large 리셋 (설계 미합의) | `./scripts/gate.sh on` |
+| Large 시작·리셋 (설계 미합의. 킥오프 K1 끝에 AI가 실행) | `./scripts/gate.sh on` |
 | 전체 설계 합의 | `./scripts/gate.sh approve-design` |
 | Phase Plan 단계로 | `./scripts/gate.sh kickoff phase_plan` |
 | 전체 Plan 승인 | `./scripts/gate.sh approve-plan` |
-| 상세 Plan 승인 | `./scripts/gate.sh approve-plan-body` |
+| 상세 Plan 승인 (step `plan`에서만) | `./scripts/gate.sh approve-plan-body` |
 | 이 Phase에 UI 있음/없음 | `./scripts/gate.sh phase-ui true\|false` |
 | 디자인 스펙 승인 (UI Phase · `phase-ui true` 후) | `./scripts/gate.sh approve-design-spec` |
 | Verify 승인 (step `verify`에서만) | `./scripts/gate.sh approve-verify` |
@@ -857,7 +890,7 @@ Phase 2 Verify에서 로그인이 실패해.
 
 게이트가 켜져 있으면 (`enabled: true`):
 
-- Plan 미승인 또는 Implement 전 단계 → `src/` 등 코드 쓰기 차단  
+- Plan 미승인 또는 Implement 전 단계 → 코드 쓰기 차단 (폴더·확장자 기준은 위 § 4)  
 - `allow_commit: false` → `git commit` 차단. 커밋을 만드는 git 명령(`merge`·`pull`·`cherry-pick`·`revert`·`rebase`·`am` 등)도 함께 차단 (`.githooks/pre-merge-commit`) (커밋을 만들지 않는 `--ff-only`·`--no-commit`·`--abort`는 허용)  
 - `approve-verify` 뒤 → 코드 쓰기 차단. 고치려면 `advance implement` 후 Verify 다시  
 - AI가 `gate.json`을 **직접** 쓰는 것 차단 (`gate.sh` 대행은 허용. 승인 지점은 사람 선택 후)
@@ -886,6 +919,7 @@ Explore → 짧은 Plan → Implement → Verify.
 Verify는 `senior-qa` ∥ `senior-security` **병렬**, 보안 **1회** (보류면 수정 → 재점검 1회).  
 사람 승인은 **Plan 1회 + 결과 확인 1회**.  
 긴 Phase 분할·게이트는 필수가 아니다. 필요할 때만 `on` 한다.  
+**작은 새 제품**(화면 1–2개, 한 Phase, 서버·로그인·스키마·외부 연동 없음)도 이 크기다: K1 질문 → 설계+Plan 한 번에 승인 → 구현 → 결과 확인. 더 꼼꼼히 나누고 싶으면 `Large로 해줘`라고 하면 된다.  
 단계마다 역할을 바꾸거나, §2-3처럼 한 역할만 명시해도 된다.  
 구현 전 Stack이 미정으면 프론트 → 백엔드 → DB를 하나씩 고른다.
 
@@ -900,6 +934,7 @@ Verify는 `senior-qa` ∥ `senior-security` **병렬**, 보안 **1회** (보류�
 | Agents | `.cursor/agents/` (복제: `.claude/agents/`, `.agents/agents/`, `.codex/agents/`) |
 | Hooks (Cursor) | `.cursor/hooks.json` |
 | Hooks (Claude Code) | `.claude/settings.json` (PreToolUse 게이트 + SessionStart handoff) |
+| Hooks (Codex · Antigravity) | `.codex/hooks.json` · `.agents/hooks.json` (PreToolUse 게이트 + SessionStart handoff) |
 | Handoff (로컬) | `.cursor/handoff.md` (gitignore) |
 | Plans | `.cursor/plans/_template.md` |
 | Gate | `.cursor/gate.json`, `scripts/gate.sh` |

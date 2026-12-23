@@ -37,8 +37,17 @@ EXCLUDE_REL = frozenset(
         ".cursor/handoff.md",
         ".vscode/settings.json",  # regenerated from settings.json.project
         ".claude/settings.local.json",  # personal Claude Code settings (may hold tokens)
+        "README.md",  # describes the template; PROJECT_README is used instead
+        # Only work inside the template repo itself:
+        ".github",
+        "scripts/_verify_phase_gate.py",
+        "scripts/new_project.py",
+        "scripts/new-project.sh",
+        "scripts/new-project.cmd",
+        "scripts/new-project.ps1",
     }
 )
+PROJECT_README = Path(".project-skeleton") / "README.project.md"
 # Env files are secrets, at any depth; only these documented samples are copied.
 ENV_SAMPLES = frozenset({".env.example", ".env.sample"})
 PLANS_REL = (".cursor", "plans")
@@ -81,7 +90,14 @@ def should_exclude(src: Path, rel: Path) -> bool:
 
 
 # Existing target folder: kept as is when present (never backed up or overwritten).
-KEEP_IF_EXISTS = frozenset({"README.md", ".vscode/settings.json"})
+KEEP_IF_EXISTS = frozenset(
+    {"README.md", ".vscode/settings.json", ".env.example", ".env.sample", ".cursorignore"}
+)
+# The user's own agent rules stay on top; the template's go into a marked block below them.
+RULES_FILES = frozenset({"AGENTS.md", "CLAUDE.md"})
+RULES_START = "<!-- ai-template:start -->"
+RULES_END = "<!-- ai-template:end -->"
+RULES_NOTE = "<!-- 위의 기존 프로젝트 규칙과 충돌하면 기존 규칙이 우선한다. 이 구역은 new-project가 갱신한다. -->"
 # Kept (after a backup) so install-hooks merges our hooks into the user's own hooks.
 MERGED_BY_INSTALL = frozenset(
     {".claude/settings.json", ".cursor/hooks.json", ".codex/hooks.json", ".agents/hooks.json"}
@@ -193,6 +209,7 @@ class MergeReport:
         self.skipped: list[str] = []
         self.backed_up: list[str] = []
         self.merged: list[str] = []
+        self.rules_merged: list[str] = []
         self.refused: list[str] = []
 
     def backup(self, rel: str) -> None:
@@ -218,17 +235,56 @@ class MergeReport:
             ("건너뜀 (기존 파일 유지)", self.skipped),
             ("백업 후 덮어씀", self.backed_up),
             ("백업 후 유지 (install-hooks 가 훅 병합)", self.merged),
+            ("백업 후 병합 (기존 규칙 유지, 템플릿 규칙은 뒤에 추가)", self.rules_merged),
         ):
             print(f"  {label}: {len(items)}")
             for rel in items:
                 note = " (git 추적 중 — 커밋에 포함될 수 있음)" if (
-                    items is self.backed_up and _git_tracked(self.dest, rel)) else ""
+                    items in (self.backed_up, self.rules_merged) and _git_tracked(self.dest, rel)) else ""
                 print(f"    - {rel}{note}")
         print(f"  건너뜀 (심볼릭 링크·종류 충돌, 건드리지 않음): {len(self.refused)}")
         for item in self.refused:
             print(f"    ! {item}")
-        if self.backed_up or self.merged:
+        if self._backup_ready:
             print(f"  백업 위치: {self.backup_root}")
+
+
+def is_template_rules(target: Path, src: Path) -> bool:
+    """`target` is an (older) copy of the template's own rules: same opening, no block."""
+    current = target.read_text(encoding="utf-8", errors="replace")
+    head = src.read_text(encoding="utf-8").splitlines()[:3]
+    return RULES_START not in current and len(head) == 3 and current.splitlines()[:3] == head
+
+
+def merge_rules(current: str, template: str) -> str:
+    """`current` (the user's rules) with the template's rules in one marked block."""
+    block = f"{RULES_START}\n{RULES_NOTE}\n\n{template.strip()}\n{RULES_END}"
+    start, end = current.find(RULES_START), current.find(RULES_END)
+    if 0 <= start < end:
+        return current[:start] + block + current[end + len(RULES_END) :]
+    return current.rstrip("\n") + "\n\n" + block + "\n" if current.strip() else template
+
+
+def apply_project_readme(
+    template_root: Path, dest: Path, report: "MergeReport | None" = None
+) -> None:
+    """Start the product with its own README form. An existing README is kept."""
+    src = template_root / PROJECT_README
+    target = dest / "README.md"
+    if not src.is_file():
+        print(f"경고: {PROJECT_README.as_posix()} 없음 — README 를 건너뜁니다.", file=sys.stderr)
+        return
+    reason = unsafe_reason(dest, target)
+    if reason:
+        refuse(report, "README.md", reason)
+        return
+    if target.exists():
+        if report is not None:
+            report.skipped.append("README.md")
+        return
+    text = src.read_text(encoding="utf-8").replace("{{PROJECT_NAME}}", dest.name)
+    target.write_text(text, encoding="utf-8")
+    print(f"적용: {PROJECT_README.as_posix()} → README.md (제품 README 양식)")
 
 
 def apply_project_gitignore(
@@ -258,7 +314,9 @@ def apply_project_gitignore(
         have = {line.strip() for line in current.splitlines()}
         missing = []
         for line in src.read_text(encoding="utf-8").splitlines():
-            if line.strip() and line.strip() not in have:
+            # `!x` must come after the pattern it re-includes: repeat it when we add one.
+            again = line.startswith("!") and bool(missing)
+            if line.strip() and (again or line.strip() not in have):
                 missing.append(line)
                 have.add(line.strip())
         if missing:
@@ -347,9 +405,26 @@ def copy_template(template_root: Path, dest: Path, report: "MergeReport | None" 
                     report.backup(rel)
                 report.merged.append(rel)
                 return
-            if not filecmp.cmp(src, target, shallow=False):
-                report.backup(rel)
-                report.backed_up.append(rel)
+            if filecmp.cmp(src, target, shallow=False):
+                return
+            # An older copy of the template's own rules is replaced whole, like any other file.
+            if rel in RULES_FILES and not is_template_rules(target, src):
+                # surrogateescape: non-UTF-8 bytes in the user's file round-trip unchanged.
+                enc = {"encoding": "utf-8", "errors": "surrogateescape"}
+                current = target.read_text(**enc)
+                text = merge_rules(current, src.read_text(encoding="utf-8"))
+                if text != current:
+                    report.backup(rel)
+
+                    def fill(tmp: Path) -> None:
+                        tmp.write_text(text, **enc)
+                        shutil.copymode(target, tmp)
+
+                    replace_file(target, fill)
+                    report.rules_merged.append(rel)
+                return
+            report.backup(rel)
+            report.backed_up.append(rel)
         if target.is_file():
             replace_file(target, lambda tmp: shutil.copy2(src, tmp))
         else:
@@ -370,9 +445,9 @@ def copy_template(template_root: Path, dest: Path, report: "MergeReport | None" 
                 refuse(report, rel_dir.as_posix() + "/", reason)
                 dirnames[:] = []
                 continue
-            dst_dir.mkdir(exist_ok=True)
         for name in sorted(filenames):
             if not should_exclude(template_root, rel_dir / name):
+                dst_dir.mkdir(parents=True, exist_ok=True)  # no empty folders
                 copy_file(src_dir / name, dst_dir / name)
 
 
@@ -443,6 +518,7 @@ def main(argv: list[str]) -> int:
     print(f"복사 중 → {dest}")
     copy_template(ROOT, dest, report)
     apply_project_gitignore(ROOT, dest, report)
+    apply_project_readme(ROOT, dest, report)
     apply_project_docs(ROOT, dest, report)
     apply_project_vscode_settings(ROOT, dest, report)
     git_reason = unsafe_reason(dest, dest / ".git")
@@ -500,7 +576,7 @@ def main(argv: list[str]) -> int:
 다음:
   1. Cursor(또는 사용 도구)에서 위 폴더를 연다
   2. 사용법은 새 폴더의 guide.md — {dest / "guide.md"} (.gitignore 로 로컬 유지)
-  3. Large 새 제품이면 Agent 채팅에서 킥오프(K1)부터. gate 켜기: {gate_hint}
+  3. Agent 채팅에서 만들고 싶은 것을 설명하면 킥오프 질문부터 시작한다 (gate는 Large일 때 AI가 켠다. 직접: {gate_hint})
   4. git push 전 확인: AI 파일(.cursor/, AGENTS.md 등)은 .gitignore 로 제외됨. src/ · docs/ 만 커밋
 """
     )

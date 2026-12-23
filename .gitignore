@@ -11,8 +11,9 @@
 .cursor/handoff.md
 
 # Local secret env files
-.env.local
-.env.*.local
+.env.*
+!.env.example
+!.env.sample
 
 # Local workspace UI (copy from .vscode/settings.json.project)
 # .vscode/settings.json
