@@ -21,7 +21,7 @@ You are the **orchestrator**. Do **not** write specialist artifacts yourself (Sm
 
 ### Task size (먼저 판정 · 원문은 여기)
 
-작업을 시작하는 첫 응답에 `크기: Small | Medium | Large — <이유 한 줄>`을 쓴다. 사람이 바꾸면 그 크기를 따른다. **기본은 Small/Medium.** 이미 있는 동작을 바로잡으면 Small, **없던 기능(명령·버튼·화면·API·옵션·파일 형식)을 추가하면 파일 하나여도 Medium**. 새 제품은 킥오프로 시작하고 K1 끝에 크기를 정한다: 작으면 **간이 킥오프**(Medium, 아래), 여러 Phase·서버·스키마/auth/아키텍처면 Large. **애매하면 한 단계 위.** 속도를 위해 크기를 낮추지 않는다. 아래 표가 크기별 단계·에이전트·보안·승인의 **유일한 기준**이다. 다른 문서(AGENTS.md, CLAUDE.md, guide.md 등)는 이 표를 요약만 한다.
+작업을 시작하는 첫 응답에 `크기: Small | Medium | Large — <이유 한 줄>`을 쓴다. 사람이 바꾸면 그 크기를 따른다. **기본은 Small/Medium.** 이미 있는 동작을 바로잡으면 Small, **없던 기능(명령·버튼·화면·API·옵션·파일 형식)을 추가하면 파일 하나여도 Medium**. **앱 코드가 아직 없는 저장소**에서 앱·웹페이지·도구를 만들어 달라는 요청은 작아도 “기능 추가”가 아니라 **새 제품**이다: 이 Skill로 계획을 쓰지 말고 `project-kickoff`를 열어 K1부터 하고, K1 끝에 크기를 정한다. 작으면 **간이 킥오프**(Medium, 아래), 여러 Phase·서버·스키마/auth/아키텍처면 Large. **애매하면 한 단계 위.** 속도를 위해 크기를 낮추지 않는다. 아래 표가 크기별 단계·에이전트·보안·승인의 **유일한 기준**이다. 다른 문서(AGENTS.md, CLAUDE.md, guide.md 등)는 이 표를 요약만 한다.
 
 | | **Small** | **Medium** | **Large** (킥오프·Phase Plan) |
 |---|---|---|---|
@@ -35,7 +35,7 @@ You are the **orchestrator**. Do **not** write specialist artifacts yourself (Sm
 | gate | `off` 권장 | `off` 권장 | `on` (킥오프 K1 끝에 Agent가 켠다) |
 
 - **간이 킥오프 (작은 새 제품 = Medium):** 화면 1–2개, 한 Phase로 끝남, 서버·로그인·DB 스키마·외부 연동(결제 등) 없음을 **모두** 만족할 때. K1 질문은 그대로 하고, 설계와 Plan을 한 파일로 합쳐 **승인 1회**, 결과 확인 1회. 절차: `project-kickoff` § 간이 킥오프. 하나라도 아니면 Large.
-- **Medium 순서:** ① 관련 코드를 읽고 짧은 계획(바뀌는 동작·파일·정할 점·테스트)을 답변에 보여 준다 → ② `1. 이대로 진행 / 2. 수정 / 3. 보류`를 묻고 **그 턴을 끝낸다** (코드 없음) → ③ 승인 후 `senior-dev` 구현 → ④ `senior-qa` ∥ `senior-security` 1회 → ⑤ 직접 확인 가이드와 결과 확인. gate가 꺼져 있어도 같다. 사람이 "묻지 말고 바로 해"라고 하면 ②만 생략한다.
+- **Medium 순서:** ① 관련 코드를 읽고 짧은 계획(바뀌는 동작·파일·정할 점·테스트)을 답변에 보여 준다 → ② `1. 이대로 진행 / 2. 수정 / 3. 보류`를 묻고 **그 턴을 끝낸다** (코드 없음) → ③ 승인 후 `docs/architecture.md`의 Stack 세 줄이 **미정**이면 오케스트레이터가 먼저 채우고(§ Stack pick, 묻지 않는 경우도 기록은 필수) `senior-dev` 구현 → ④ `senior-qa` ∥ `senior-security` 1회 → ⑤ 직접 확인 가이드와 결과 확인. gate가 꺼져 있어도 같다. 사람이 "묻지 말고 바로 해"라고 하면 ②만 생략한다.
 - **승격:** 작업 중 기준을 넘으면(파일 수 초과, auth·스키마 변경 발견 등) 멈추고 `크기 올림: Small → Medium — <이유>`를 알린 뒤 사람이 고르게 한다. 몰래 키우거나 줄이지 않는다.
 - **품질 바닥:** 크기와 무관하게 해당 `senior-*` **Quality bar**를 지킨다. Small은 spawn만 생략하고, `senior-dev` → `senior-qa` 기준으로 구현·검증한다. Medium UI는 `senior-design` 짧은 스펙 없이 시각을 만들지 않는다. Small이 레이아웃·색·컴포넌트를 바꾸면 Medium으로 올린다.
 - **공통 유지:** Stack pick(첫 앱 코드 전), 관련 테스트 실행, 직접 확인 가이드, secret 금지는 크기와 무관하게 지킨다. 테스트 실패를 무시·삭제·우회하지 않는다.
@@ -243,6 +243,11 @@ If the user names a senior role this turn (e.g. `시니어 QA로만`, `시니어
 
 **언제:** gate step이 `implement`이고, 이 레포에 아직 확정 Stack이 없을 때 (design/`docs/architecture.md`의 Frontend·Backend·Database가 비었거나 **미정**). 킥오프(K1–K4)와 이 Phase **Plan 승인·`advance implement` 직후**, **첫 `src/` 등 앱 코드 전**. K1에서 스택을 묻지 않는다. 세 줄이 실명이거나 **없음**이면 건너뛰고 `senior-dev`를 띄운다. Small/Medium도 첫 앱 코드 쓰기 전에 동일.
 
+**묻지 않는 경우:** 질문만 생략한다. 승인 뒤 `senior-dev`를 띄우기 **전에** 오케스트레이터가 `docs/architecture.md`의 Stack 세 줄을 실제 값으로 고치고(미정으로 남기면 실패), 답변에 `Stack: … — <근거>` 한 줄로 알린다.
+
+- **이미 앱 코드가 있다:** 문서가 미정이어도 실제 코드(파일·manifest)에서 읽은 스택을 세 줄에 적고 그대로 쓴다. 다른 언어로 바꾸는 선택지를 내지 않고, 계획의 “정할 점”에도 넣지 않는다. 이번 작업에 **아직 없는 레이어**(예: 처음 붙이는 DB)가 필요할 때만 그 레이어만 묻는다.
+- **사람이 맡겼다:** “나머지는 네 제안대로”, “알아서 정해줘”처럼 맡기면 추천안으로 정하고 이어간다. 알리고 기록하므로 침묵 선택이 아니다. 간이 킥오프·Medium에서 계획 승인 **전에** 맡겼으면 계획에 `제안 Stack` 한 줄을 넣고, 그 계획이 승인되면 다시 묻지 않는다. Large는 상세 Plan 승인 때나 그 뒤에 맡긴 경우만 해당한다.
+
 **어떻게:** 한 메시지에 질문 **하나**. AskQuestion(없으면 `1.` / `2.` … 한글 번호). 세 질문을 한 메시지에 나열하지 않음.
 
 **목록 만들기 (프로젝트 맞춤 · 필수):** 고정 예시를 **매번 그대로 쓰지 않는다.** K1–K4·design·`docs/product.md`·`docs/architecture.md`·Constraints(플랫폼·클라이언트·배포·팀·기존 레포·외부 연동)를 읽고 **이 프로젝트에 맞는** 후보만 4–6개 번호로 낸다.
@@ -304,7 +309,7 @@ The primary `senior-*` skill’s **Quality bar** is mandatory. Generic adjective
      - `.cursor/plans/<name>.md` — 이 Phase 상세
    ```
 4. **Implement** — Launch **`senior-dev`** only. If UI Phase, dev must follow **`senior-design`** spec path from Plan.  
-   If Stack is 미정/empty, **Stack pick first** (no app code). Then minimal changes in the **chosen** Frontend / Backend / Database only. Do not switch stack.  
+   If Stack is 미정/empty, **Stack pick first** (no app code; 기존 코드가 있거나 사람이 맡겼으면 § Stack pick의 “묻지 않는 경우”). Then minimal changes in the **chosen** Frontend / Backend / Database only. Do not switch stack.  
    If the product is now runnable, put **실행 가이드** in the chat (준비 / 실행 / 접속) and fill `README.md` Setup + `docs/development.md` from evidence (no guessed commands). If there is nothing to run, say so in one line. Then `advance verify` without asking.
 5. **Verify** — Launch **`senior-qa`** ∥ (code Phase) **`senior-security` 1차** in **parallel**. Then (Large) **1차→최종 재점검** (§ Security review; Small/Medium은 § Task size 횟수): 1차 → (통과→최종 | 보류→`senior-dev`→재점검→최종). **최종 재점검 통과** 필수.
    Only after the last required security round passes (Large: **최종 재점검 `통과`**; Small/Medium: § Task size): 직접 확인 가이드 → decision UI. Never `approve-verify` before that.
@@ -343,8 +348,9 @@ The primary `senior-*` skill’s **Quality bar** is mandatory. Generic adjective
    ```
 
    If there is no runnable UI (protocol/docs-only Phase), say so and give file/CLI checks instead of “플레이”.  
-   AskQuestion prompt: `Phase N을 직접 플레이해 보신 결과는 어떤가요?`  
-   Docs-only: `Phase N을 직접 확인해 보신 결과는 어떤가요?`  
+   AskQuestion prompt (Large, `<번호>` = `gate.json`의 `phase` 숫자): `Phase <번호>을 직접 플레이해 보신 결과는 어떤가요?`  
+   Docs-only: `Phase <번호>을 직접 확인해 보신 결과는 어떤가요?`  
+   Small/Medium에는 Phase가 없다: `직접 써 보신 결과는 어떤가요?` (“Phase”를 쓰지 않는다)  
    Option labels must not mention 커밋. Humans `git commit` themselves after picking 통과 (`allow-commit` behind the scenes).
 6. **Review** — Launch **`senior-qa`** then **`senior-architect`**.  
    **Last Phase:** **1차→최종 재점검** (branch scope, same A/B paths) → **최종 재점검 통과** → Human Verify.  

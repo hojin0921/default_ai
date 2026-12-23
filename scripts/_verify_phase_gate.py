@@ -1078,6 +1078,7 @@ def _run_mirror_tests(root: Path) -> None:
     _run_python_wrapper_tests()
     _run_install_preflight_tests()
     _run_new_project_merge_tests()
+    _run_new_project_upgrade_tests()
 
 
 def _copy_tooling(repo: Path) -> None:
@@ -2810,6 +2811,107 @@ def _run_new_project_merge_tests() -> None:
         shutil.rmtree(d, ignore_errors=True)
 
 
+def _run_new_project_upgrade_tests() -> None:
+    """A product made by an older template keeps its own rules and loses the template's CI."""
+    from new_project import (  # noqa: PLC0415
+        CARRIED_TITLE,
+        TEMPLATE_CHECK,
+        TEMPLATE_WORKFLOW,
+        MergeReport,
+        copy_template,
+        remove_template_workflow,
+    )
+
+    home = Path(tempfile.mkdtemp()).resolve()
+    env = _isolated_git_env(home)
+    base = Path(tempfile.mkdtemp()).resolve()
+    tpl = base / "tpl"
+
+    def write(root: Path, rel: str, text: str) -> None:
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text, encoding="utf-8")
+
+    def git(root: Path, *args: str) -> None:
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                        "-C", str(root), *args], env=env, check=True, capture_output=True)
+
+    def upgrade(root: Path, source: Path = tpl) -> "tuple[MergeReport, str]":
+        report = MergeReport(root)
+        with redirect_stdout(StringIO()) as out, redirect_stderr(StringIO()):
+            copy_template(source, root, report)
+            remove_template_workflow(source, root, report)
+            report.print_summary()
+        return report, out.getvalue()
+
+    head = "# Rules\n\nintro\n"
+    v1, v2, v3 = (f"{head}- a\n- old {n}\n- z\n" for n in (1, 2, 3))
+    ci = f"run: python3 {TEMPLATE_CHECK}\n"
+    subprocess.run(["git", "init", "-q", str(tpl)], env=env, check=True)
+    for text in (v1, v2, v3):
+        write(tpl, "AGENTS.md", text)
+        write(tpl, TEMPLATE_WORKFLOW, "# " + text.splitlines()[4] + "\n" + ci)
+        git(tpl, "add", "-A")
+        git(tpl, "commit", "-qm", "v")
+
+    # Added rules (list item, section with a code fence) survive; old template lines do not.
+    mine = base / "mine"
+    extra = "\n## Ours\n\n```sh\nmake\n```\n"
+    write(mine, "AGENTS.md", v1.replace("- a\n", "- a\n- no tabs\n") + extra)
+    write(mine, TEMPLATE_WORKFLOW, "# - old 1\n" + ci)
+    before = (mine / "AGENTS.md").read_text(encoding="utf-8")
+    report, summary = upgrade(mine)
+    text = (mine / "AGENTS.md").read_text(encoding="utf-8")
+    assert text.startswith(CARRIED_TITLE) and text.count("- no tabs") == 1, text
+    assert extra.strip() in text and "- old 3" in text and "- old 1" not in text and text.count("- a\n") == 1, text
+    assert report.carried == ["AGENTS.md"] and report.backed_up == [] and "위쪽으로 옮김): 1" in summary, summary
+    assert (report.backup_root / "AGENTS.md").read_text(encoding="utf-8") == before
+    assert not (mine / ".github").exists() and len(report.removed) == 1, report.removed
+    assert (report.backup_root / TEMPLATE_WORKFLOW).is_file() and "전용 CI" in summary
+    again, _ = upgrade(mine)
+    assert (mine / "AGENTS.md").read_text(encoding="utf-8") == text
+    assert not again.carried and not again.rules_merged and not again.backed_up and not again.removed
+
+    # Untouched old copy: replaced whole. Other workflows stay; an edited one is only reported.
+    plain = base / "plain"
+    write(plain, "AGENTS.md", v2)
+    write(plain, TEMPLATE_WORKFLOW, "# - old 2\n" + ci)
+    write(plain, ".github/workflows/deploy.yml", "mine\n")
+    report, _ = upgrade(plain)
+    assert (plain / "AGENTS.md").read_text(encoding="utf-8") == v3 and not report.carried
+    assert [p.name for p in (plain / ".github" / "workflows").iterdir()] == ["deploy.yml"]
+    edited = base / "edited"
+    write(edited, TEMPLATE_WORKFLOW, "# mine\n" + ci)
+    report, summary = upgrade(edited)
+    assert (edited / TEMPLATE_WORKFLOW).is_file() and not report.removed and "직접 확인 필요: 1" in summary
+    own = base / "own"
+    write(own, TEMPLATE_WORKFLOW, "run: npm test\n")
+    report, _ = upgrade(own)
+    assert (own / TEMPLATE_WORKFLOW).is_file() and not report.removed and not report.warnings
+    # The check script is committed there (a fork of the template): its CI works, keep it.
+    fork = base / "fork"
+    write(fork, TEMPLATE_WORKFLOW, "# - old 1\n" + ci)
+    write(fork, TEMPLATE_CHECK, "pass\n")
+    subprocess.run(["git", "init", "-q", str(fork)], env=env, check=True)
+    git(fork, "add", "-A")
+    report, _ = upgrade(fork)
+    assert (fork / TEMPLATE_WORKFLOW).is_file() and not report.removed and not report.warnings
+
+    # No history (zip download) or a shallow clone: never guess, overwrite with a warning.
+    nogit = base / "nogit"
+    write(nogit, "AGENTS.md", v3)
+    shallow = base / "shallow"
+    subprocess.run(["git", "clone", "-q", "--depth", "1", tpl.as_uri(), str(shallow)], env=env, check=True)
+    for source in (nogit, shallow):
+        target = base / f"to-{source.name}"
+        write(target, "AGENTS.md", v1 + "- no tabs\n")
+        report, summary = upgrade(target, source)
+        assert (target / "AGENTS.md").read_text(encoding="utf-8") == v3 and report.backed_up == ["AGENTS.md"]
+        assert "AGENTS.md: 새 규칙으로 덮어썼습니다" in summary, summary
+    for d in (base, home):
+        shutil.rmtree(d, ignore_errors=True)
+    print("PASS new_project upgrade: added rules carried over, template CI removed, unknown cases warned")
+
+
 def _run_protocol_static_tests() -> None:
     """Docs and skills still name spawn, Isolation Pass, UI design, and the real test command."""
     delivery = (ROOT / ".cursor" / "skills" / "delivery-phase" / "SKILL.md").read_text(encoding="utf-8")
@@ -2833,6 +2935,14 @@ def _run_protocol_static_tests() -> None:
     ):
         assert needle in delivery, f"delivery-phase missing {needle}"
     assert "2차 점검" not in delivery, "delivery-phase still requires 2차 점검"
+    for name in ("AGENTS.md", "CLAUDE.md"):
+        rules = (ROOT / name).read_text(encoding="utf-8")
+        assert 0 < rules.find("**새 제품인지 먼저 본다.**") < rules.find("**크기를 정한다.**"), name
+    for needle in ("**이미 앱 코드가 있다:**", "**사람이 맡겼다:**", "Small/Medium에는 Phase가 없다"):
+        assert needle in delivery, f"delivery-phase missing {needle}"
+    for skill in (delivery, (ROOT / ".cursor" / "skills" / "senior-qa" / "SKILL.md").read_text(encoding="utf-8")):
+        assert "`Phase N을" not in skill, "result question would print a literal Phase N"
+    assert "It is **not** approval of a plan" in kickoff
     assert "Skip a field only when the answer is **specific**" in kickoff
     assert "이해 요약 still restates every checklist item" in kickoff
     assert "8–14" not in kickoff

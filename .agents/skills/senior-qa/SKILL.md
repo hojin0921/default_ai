@@ -64,7 +64,7 @@ Fail: “잘 되는지 확인하세요”, menu-only “직접 플레이해 보�
 
 After Verify/Review, present the decision UI (`AskQuestion` or host equivalent, else numbered Korean options) per `guide.md` / `phase-gate`.  
 Verify replies must include **직접 확인 가이드** first, then AskQuestion:  
-`Phase N을 직접 플레이해 보신 결과는 어떤가요?` (docs-only: `직접 확인해 보신 결과는 어떤가요?`)  
+Large: `Phase <번호>을 직접 플레이해 보신 결과는 어떤가요?` (실제 숫자로 바꾼다. docs-only: `직접 확인해 보신 결과는 어떤가요?`). Small/Medium: `직접 써 보신 결과는 어떤가요?`  
 Last Phase: **실행 가이드** then **역할 기여** before 직접 확인 가이드.  
 Do not put 커밋 in option labels.
 
