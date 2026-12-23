@@ -852,6 +852,7 @@ def shell_uses_gate_cli(command: str) -> bool:
 
 _OPS = set("&|;()<>\n")
 _WRAPPERS = {"sudo", "env", "nohup", "time", "command", "exec", "xargs", "nice", "timeout"}
+_SHELL_KEYWORDS = frozenset({"if", "then", "elif", "else", "while", "until", "do", "{", "!"})
 _SHELLS = {"sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "powershell", "cmd"}
 _INTERPRETERS = {"python", "python3", "node", "ruby", "perl", "deno", "bun", "php"}
 # Commands that only read their file args (when not given -i / redirect into the file).
@@ -975,6 +976,9 @@ def _unwrap(seg: _Segment) -> list[_Segment]:
         return [_Segment([], seg.targets)]  # comment line (redirects kept: conservative)
     pre: list[_Segment] = []  # `env -C dir cmd` runs cmd in dir: tracked like `cd dir`
     while words:
+        if words[0] in _SHELL_KEYWORDS:  # `for ...; do rm x; done`, `{ rm x; }`, `! rm x`
+            words = words[1:]
+            continue
         head = Path(words[0]).name.lower()
         if head in _WRAPPERS:
             words = words[1:]
@@ -2407,6 +2411,98 @@ def _has_substitution(text: str) -> bool:
     return False
 
 
+# `T=$(mktemp -d)`, `kill $(lsof -ti:3000)`: a substitution that only reads something is
+# judged like a variable whose value is not known, instead of being denied outright.
+_READER_CMDS = frozenset(
+    "base64 basename cat cut date grep head hostname id jq ls lsof od pgrep ps seq shasum tail tr "
+    "uname wc whoami".split()
+)
+_CURL_READ_RE = re.compile(
+    r"-[sSfLkIivG]*[XHdwuAem]?|--(?:silent|show-error|fail|location|head|include|request|"
+    r"header|data|write-out|user|max-time|connect-timeout|retry)(?:=.*)?"
+)
+_GIT_READS = (
+    ["rev-parse"], ["branch", "--show-current"],
+)
+_SIMPLE_SUBST_RE = re.compile(r"\$\(([^()`<>;&\n\\]*)\)")
+_ARITHMETIC_RE = re.compile(r"\$\(\([\w\s+\-*/%$]*\)\)")
+_MKTEMP_ASSIGN_RE = re.compile(
+    r"(?<![\w$])([A-Za-z_]\w*)=(\"?)\$\(\s*mktemp(?:\s+-[dq]+)*(?:\s+/tmp/[\w.-]+)?\s*\)\2(?=[\s;&]|$)"
+)
+_TEMP_ASSIGN_RE = re.compile(
+    r"(?<![\w$])([A-Za-z_]\w*)=(\"?)(/tmp/_mktemp_(?:/[\w./-]*)?)\2(?=[\s;&]|$)"
+)
+_UNKNOWN_VALUE = "$_unknown_"
+
+
+def _only_reads(inner: str) -> bool:
+    """A pipeline of plain read commands (the inside of `$(...)`)."""
+    try:
+        lex = shlex.shlex(inner, posix=True, punctuation_chars="|")
+        lex.whitespace_split = True
+        lex.commenters = ""
+        tokens = list(lex)
+    except ValueError:
+        return False
+    parts: "list[list[str]]" = [[]]
+    for tok in tokens:
+        if tok == "|":
+            parts.append([])
+        else:
+            parts[-1].append(tok)
+    for words in parts:
+        if not words:
+            return False
+        cmd, args = words[0], words[1:]
+        if cmd == "mktemp":
+            if any(a not in ("-d", "-q", "-dq", "-qd") for a in args):
+                return False
+        elif cmd == "git":
+            sub = next((g for g in _GIT_READS if args[: len(g)] == g), None)
+            if sub is None or set(args[len(sub):]) - {"--short", "--abbrev-ref", "--verify", "HEAD"}:
+                return False
+        elif cmd == "curl":
+            for prev, arg in zip([""] + args, args + [""]):
+                into = arg == "/dev/null" or (arg.startswith("/tmp/_mktemp_/") and ".." not in arg)
+                if prev in ("-o", "-c", "-D"):
+                    if not into:
+                        return False
+                elif prev.startswith("-") and not _CURL_READ_RE.fullmatch(prev):
+                    return False
+        elif cmd not in _READER_CMDS or any(a.startswith(("-o", "--output")) for a in args):
+            return False
+    return True
+
+
+def _neutralize_substitutions(command: str) -> str:
+    """Replace read-only `$(...)` with an unknown variable, and `$T` from a single plain
+    `T=$(mktemp -d)` with a temp path. Anything else stays and is denied next to a write."""
+    if "$(" not in command or _NESTED_SHELL_RE.search(command):
+        return command
+    if "TMPDIR" not in command:
+        command = _MKTEMP_ASSIGN_RE.sub(r"\1=/tmp/_mktemp_", command)
+        # `$T`, then variables made from it (`J="$T/jar"`): put the temp path in their place.
+        for _ in range(8):
+            before = command
+            for m in _TEMP_ASSIGN_RE.finditer(before):
+                name, value = m.group(1), m.group(3)
+                # Set only here: no second assignment, `read T`, `for T in`, `unset T`, ...
+                if ".." not in value and len(
+                    re.findall(rf"(?<![\w$])(?<!\$\{{){name}\b", before)
+                ) == 1:
+                    command = re.sub(
+                        rf"\$(?:{name}\b|\{{{name}\}})", lambda _m: value, command
+                    )
+            if command == before:
+                break
+
+    def swap(m: "re.Match[str]") -> str:
+        return _UNKNOWN_VALUE if _only_reads(m.group(1)) else m.group(0)
+
+    quiet = re.sub(r"(\$\([^()`;&\n\\]*?)\s+2>\s?/dev/null(?=[^()]*\))", r"\1", command)
+    return _SIMPLE_SUBST_RE.sub(swap, _ARITHMETIC_RE.sub("0", quiet))
+
+
 def _seg_writes(seg: _Segment) -> bool:
     """The simple command writes something: a writer command, `sed|perl -i`, a redirect
     to a file, or inline code with a write API. Read-only archive listing does not count."""
@@ -2460,6 +2556,15 @@ def _rsync_list_into(words: list[str]) -> bool:
     return "R" in _short_flags(words) or bool(longs & set(_RSYNC_LIST_LONGS))
 
 
+def substitution_next_to_write(command: str) -> bool:
+    """The command is denied for the shape `$(...)` + write, not for what it touches."""
+    c = _neutralize_substitutions(command.strip())
+    try:
+        return _has_substitution(c) and any(_seg_writes(seg) for seg in _segments(c))
+    except ValueError:
+        return False
+
+
 def _risky_construct(
     command: str, segs: list[_Segment], walked: "list[tuple[_Segment, list[str], bool]]",
     root_s: str, root: Path,
@@ -2504,7 +2609,7 @@ def shell_disables_gate(
     writes, and interpreter inline code that writes/deletes those paths. Relative paths
     are resolved in every directory the command may run in (payload `cwd`, `cd`, ...).
     """
-    c = command.strip()
+    c = _neutralize_substitutions(command.strip())
     if not c:
         return False
     try:

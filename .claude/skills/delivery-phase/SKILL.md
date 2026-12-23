@@ -21,11 +21,11 @@ You are the **orchestrator**. Do **not** write specialist artifacts yourself (Sm
 
 ### Task size (먼저 판정 · 원문은 여기)
 
-작업을 시작하는 첫 응답에 `크기: Small | Medium | Large — <이유 한 줄>`을 쓴다. 사람이 바꾸면 그 크기를 따른다. **기본은 Small/Medium.** 버그 수정·파일 몇 개 변경은 Small, 기능 하나는 Medium. 새 제품은 킥오프로 시작하고 K1 끝에 크기를 정한다: 작으면 **간이 킥오프**(Medium, 아래), 여러 Phase·서버·스키마/auth/아키텍처면 Large. **애매하면 한 단계 위.** 속도를 위해 크기를 낮추지 않는다. 아래 표가 크기별 단계·에이전트·보안·승인의 **유일한 기준**이다. 다른 문서(AGENTS.md, CLAUDE.md, guide.md 등)는 이 표를 요약만 한다.
+작업을 시작하는 첫 응답에 `크기: Small | Medium | Large — <이유 한 줄>`을 쓴다. 사람이 바꾸면 그 크기를 따른다. **기본은 Small/Medium.** 이미 있는 동작을 바로잡으면 Small, **없던 기능(명령·버튼·화면·API·옵션·파일 형식)을 추가하면 파일 하나여도 Medium**. 새 제품은 킥오프로 시작하고 K1 끝에 크기를 정한다: 작으면 **간이 킥오프**(Medium, 아래), 여러 Phase·서버·스키마/auth/아키텍처면 Large. **애매하면 한 단계 위.** 속도를 위해 크기를 낮추지 않는다. 아래 표가 크기별 단계·에이전트·보안·승인의 **유일한 기준**이다. 다른 문서(AGENTS.md, CLAUDE.md, guide.md 등)는 이 표를 요약만 한다.
 
 | | **Small** | **Medium** | **Large** (킥오프·Phase Plan) |
 |---|---|---|---|
-| 기준 | 파일 1–3개, 기존 패턴 안의 수정·버그 픽스. 새 dependency·스키마·auth·공개 API 변경 없음 | 기능 하나, 여러 파일. 영향 범위가 한 모듈/화면 안. 또는 **작은 새 제품** (간이 킥오프) | 여러 Phase가 필요한 새 제품·여러 기능, 또는 스키마·auth·아키텍처 변경 |
+| 기준 | 파일 1–3개, 이미 있는 동작의 수정·버그 픽스. 새 기능·새 dependency·스키마·auth·공개 API 변경 없음 | 새 기능 하나 (파일 수와 무관). 영향 범위가 한 모듈/화면 안. 또는 **작은 새 제품** (간이 킥오프) | 여러 Phase가 필요한 새 제품·여러 기능, 또는 스키마·auth·아키텍처 변경 |
 | 단계 | Implement → Verify | Explore(짧게) → Plan(짧게) → Implement → Verify | 6단계 전부 (아래 Role map) |
 | 에이전트 | spawn 없음. 오케스트레이터가 `senior-dev` → `senior-qa` Skill 기준으로 직접 수행 | `senior-architect`(Explore+짧은 Plan) → (UI면 `senior-design` 짧은 스펙) → `senior-dev` → `senior-qa` ∥ `senior-security` **병렬** | Role map 그대로 |
 | PM 설계 검수 | 없음 | 없음 (사람이 Plan 확인) | 필수 |
@@ -35,6 +35,7 @@ You are the **orchestrator**. Do **not** write specialist artifacts yourself (Sm
 | gate | `off` 권장 | `off` 권장 | `on` (킥오프 K1 끝에 Agent가 켠다) |
 
 - **간이 킥오프 (작은 새 제품 = Medium):** 화면 1–2개, 한 Phase로 끝남, 서버·로그인·DB 스키마·외부 연동(결제 등) 없음을 **모두** 만족할 때. K1 질문은 그대로 하고, 설계와 Plan을 한 파일로 합쳐 **승인 1회**, 결과 확인 1회. 절차: `project-kickoff` § 간이 킥오프. 하나라도 아니면 Large.
+- **Medium 순서:** ① 관련 코드를 읽고 짧은 계획(바뀌는 동작·파일·정할 점·테스트)을 답변에 보여 준다 → ② `1. 이대로 진행 / 2. 수정 / 3. 보류`를 묻고 **그 턴을 끝낸다** (코드 없음) → ③ 승인 후 `senior-dev` 구현 → ④ `senior-qa` ∥ `senior-security` 1회 → ⑤ 직접 확인 가이드와 결과 확인. gate가 꺼져 있어도 같다. 사람이 "묻지 말고 바로 해"라고 하면 ②만 생략한다.
 - **승격:** 작업 중 기준을 넘으면(파일 수 초과, auth·스키마 변경 발견 등) 멈추고 `크기 올림: Small → Medium — <이유>`를 알린 뒤 사람이 고르게 한다. 몰래 키우거나 줄이지 않는다.
 - **품질 바닥:** 크기와 무관하게 해당 `senior-*` **Quality bar**를 지킨다. Small은 spawn만 생략하고, `senior-dev` → `senior-qa` 기준으로 구현·검증한다. Medium UI는 `senior-design` 짧은 스펙 없이 시각을 만들지 않는다. Small이 레이아웃·색·컴포넌트를 바꾸면 Medium으로 올린다.
 - **공통 유지:** Stack pick(첫 앱 코드 전), 관련 테스트 실행, 직접 확인 가이드, secret 금지는 크기와 무관하게 지킨다. 테스트 실패를 무시·삭제·우회하지 않는다.

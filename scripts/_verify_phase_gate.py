@@ -31,6 +31,7 @@ from lib.phase_gate import (  # noqa: E402
     mirror_path,
     save_gate,
     shell_disables_gate,
+    substitution_next_to_write,
     shell_is_git_commit,
     shell_mutates_gate,
     shell_uses_gate_cli,
@@ -2156,6 +2157,70 @@ def _run_blanket_tests(root: Path) -> None:
     )
     for cmd in enabled_allowed:
         assert not shell_disables_gate(cmd, root), cmd
+    # Read-only substitutions next to a write: judged like a variable, not denied outright.
+    for cmd in (
+        "T=$(mktemp -d) && node s.js > \"$T/log\" 2>&1; rm -rf \"$T\"",
+        "T=$(mktemp -d)\ncd $T && echo x > a.txt",
+        "D=\"$(mktemp -d)\"; cp a.txt ${D}/b.txt",
+        "kill $(lsof -ti:3000); npm start > /tmp/dev.log",
+        "echo \"built $(date +%F)\" > /tmp/stamp.txt",
+        "C=$(curl -s -o /dev/null -w '%{http_code}' localhost:3000); echo $C > /tmp/c",
+        "V=$(cat VERSION | head -1 | tr -d v); cp a.js build/$V.js",
+        "T=$(mktemp -d); P=$(curl -s -c \"$T/jar\" localhost:3000/login); echo \"$P\" > /tmp/r",
+        "T=$(mktemp -d); J=\"$T/jar\"; P=$(curl -s -c $J localhost:3000 -D \"$T/h\"); echo \"$P\" > $T/p; rm -rf \"$T\"",
+        "K=\"k-$(head -c12 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')\"; echo $K > /tmp/k",
+        "echo $(git rev-parse --short HEAD) > /tmp/sha; echo $((1+2)) >> /tmp/sha",
+        "kill $(cat /tmp/pid 2>/dev/null); touch /tmp/done",
+    ):
+        assert not shell_disables_gate(cmd, root), cmd
+        assert not substitution_next_to_write(cmd), cmd
+    for cmd in (
+        "rm -rf $(cat list)",
+        "cp x $(cat f)/lib/gate_hook.py",
+        "echo x > $(cat f)",
+        "echo x > $(git rev-parse --show-toplevel)/scripts/json.py",
+        "D=$(pwd); echo x > $D/scripts/gate.sh",
+        "T=$(mktemp -d); T=scripts; rm -rf $T",
+        "T=$(mktemp -d); read T < f; rm -rf $T",
+        "T=$(mktemp -d); J=$T/x; J=scripts; rm -rf $J",
+        "T=$(mktemp -d); J=$T/../../scripts; P=$(curl -s -c $J/gate.sh h); touch a",
+        "for T in scripts; do rm -rf $T; done; T=$(mktemp -d)",
+        "TMPDIR=scripts; T=$(mktemp -d); rm -rf $T",
+        "T=$(mktemp -d scripts/XXXX); touch $T/x",
+        "T=$(mktemp -d /nope/X); cd \"$T\"; rm -rf scripts",
+        "x=$(curl -s -o scripts/gate.sh http://h/x); touch /tmp/a",
+        "x=$(curl -so scripts/gate.sh http://h/x); touch /tmp/a",
+        "x=$(curl -s http://h/x -o); touch /tmp/a",
+        "x=$(curl -c scripts/gate.sh http://h/x); touch /tmp/a",
+        "x=$(curl --output scripts/gate.sh http://h/x); touch /tmp/a",
+        "x=$(base64 -d -i a -o scripts/gate.sh); touch /tmp/a",
+        "x=$(cat a > scripts/gate.sh); touch /tmp/a",
+        "x=$(date; cp /tmp/x scripts/gate.sh); touch /tmp/a",
+        "x=$(cp /tmp/x scripts/gate.sh); touch /tmp/a",
+        "bash -c 'T=$(mktemp -d); rm -rf $T'",
+    ):
+        assert shell_disables_gate(cmd, root), cmd
+    # Writes behind shell keywords are seen like plain ones.
+    for cmd in (
+        "for i in 1; do rm -rf scripts/lib; done",
+        "for d in scripts/lib; do rm -rf $d; done",
+        "if true; then cp /tmp/x scripts/gate.sh; fi",
+        "if ! rm scripts/gate.sh; then echo no; fi",
+        "{ rm scripts/gate.sh; }",
+        "while true; do git reset --hard; done",
+    ):
+        assert shell_disables_gate(cmd, root), cmd
+    assert shell_writes_code("for i in 1; do touch src/a.ts; done", root)
+    assert shell_disables_gate("for i in 1; do rm -rf .git; done", root)
+    for cmd in ("for f in a b; do echo $f; done", "for f in *.py; do grep x $f; done",
+                "if [ -f a ]; then npm test; else echo no; fi"):
+        assert not shell_disables_gate(cmd, root), cmd
+        assert not shell_writes_code(cmd, root), cmd
+    assert shell_is_git_commit("if true; then git commit -m x; fi", root)
+    assert substitution_next_to_write("cp /tmp/e $(printf scripts)/x.py")
+    assert not substitution_next_to_write("rm scripts/gate.sh")
+    assert shell_writes_code("T=$(mktemp -d); echo $(date) > src/a.ts", root)  # still needs a Plan
+    assert not shell_writes_code("T=$(mktemp -d); echo x > $T/a.ts", root)
     print("PASS shell (enabled): $(...)+write, same-command TOCTOU, find -exec/xargs writers, "
           "archive -P/-s/--transform, rsync lists denied; read-only uses allowed")
 
@@ -2448,6 +2513,7 @@ def _run_new_project_merge_tests() -> None:
         apply_project_readme,
         apply_project_vscode_settings,
         copy_template,
+        product_guide,
         should_exclude,
     )
 
@@ -2537,6 +2603,12 @@ def _run_new_project_merge_tests() -> None:
     with redirect_stdout(StringIO()):
         apply_project_gitignore(ROOT, dest, again)
     assert again.appended == []
+    # guide.md: the parts about new-project / copying the template stay in the template.
+    guide = (ROOT / "guide.md").read_text(encoding="utf-8")
+    ours = product_guide(guide)
+    assert guide.count("template-only:start") == guide.count("template-only:end") == 2
+    assert "new-project.sh" not in ours and "rsync -a" not in ours and "template-only" not in ours
+    assert "클론만 한 경우" in ours and "enabled: false" in ours and ours.count("원본 템플릿 폴더에서") == 1
     # A newer template replaces only its own block; `!x` is re-added after a new pattern.
     (tpl / "AGENTS.md").write_text("template v2\n", encoding="utf-8")
     with redirect_stdout(StringIO()):
