@@ -530,6 +530,35 @@ def _run(root: Path) -> None:
     assert load_gate(root)["allow_commit"] is True
     print("PASS advance document keeps allow_commit")
 
+    # Explore -> Document -> Plan runs without human approval; the order and the human
+    # approvals around it (K4 plan, Phase Plan body, Verify) still hold.
+    g = dict(DEFAULT_GATE)
+    g.update(enabled=True, design_approved=True, plan_approved=False, step="explore")
+    save_gate(g, root)
+    for step in ("document", "plan", "implement"):
+        p = gate_cmd("advance", step)
+        assert p.returncode != 0 and load_gate(root)["step"] == "explore", (step, p.stderr)
+    g["plan_approved"] = True
+    save_gate(g, root)
+    p = gate_cmd("advance", "plan")
+    assert p.returncode != 0 and "Document first" in p.stderr, p.stderr
+    for step, flag in (("document", "explore_approved"), ("plan", "document_approved")):
+        p = gate_cmd("advance", step)
+        assert p.returncode == 0, (step, p.stderr)
+        assert load_gate(root)["step"] == step and load_gate(root)[flag] is True, step
+        assert not can_write_code(load_gate(root)), step
+    p = gate_cmd("advance", "implement")
+    assert p.returncode != 0 and "plan_body_approved" in p.stderr, p.stderr
+    assert gate_cmd("approve-plan-body").returncode == 0
+    assert gate_cmd("advance", "implement").returncode == 0
+    assert can_write_code(load_gate(root))
+    assert gate_cmd("advance", "verify").returncode == 0
+    p = gate_cmd("advance", "review")
+    assert p.returncode != 0 and "verify_approved" in p.stderr, p.stderr
+    p = gate_cmd("next-phase")
+    assert p.returncode != 0 and not can_commit(load_gate(root)), p.stderr
+    print("PASS Explore/Document auto-advance; K4, Plan and Verify still need approval")
+
     for frm, to, cleared in (
         ("verify", "implement", True), ("review", "plan", True),
         ("human_verify", "explore", True), ("review", "verify", True),
@@ -2654,6 +2683,7 @@ def _run_protocol_static_tests() -> None:
         "애매하면 한 단계 위",
         "처음부터 다시",
         "Quality bar",
+        "사람 승인 지점",
     ):
         assert needle in delivery, f"delivery-phase missing {needle}"
     assert "2차 점검" not in delivery, "delivery-phase still requires 2차 점검"

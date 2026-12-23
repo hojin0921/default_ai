@@ -3,7 +3,8 @@ name: phase-gate
 description: >-
   Explains the phase gate (.git/phase-gate.json mirror, view .cursor/gate.json, scripts/gate.sh). Prefer
   AskQuestion (or host equivalent) when available; else Korean numbered text.
-  Agent may run mutating gate.sh only after an explicit choice. Use when the
+  Agent passes human approval points only after an explicit choice; other
+  steps advance automatically. Use when the
   user mentions gate, approve-plan, approve-design, kickoff, allow-commit,
   phase enforcement, or commit blocked by phase-gate.
 ---
@@ -19,8 +20,8 @@ Source of truth: `.git/phase-gate.json` (mirror). `.cursor/gate.json` is an untr
 | `enabled` | Large enforcement on/off (Small → off) |
 | `plan_approved` | Whole Phase Plan approved |
 | `design_approved` | Kickoff overall design agreed |
-| `explore_approved` | **senior-architect** Explore approved (this Delivery Phase) |
-| `document_approved` | Document step approved (this Phase) |
+| `explore_approved` | Explore done (this Phase). Set by `advance document`; no human approval |
+| `document_approved` | Document done (this Phase). Set by `advance plan`; no human approval |
 | `plan_body_approved` | **senior-pm** Plan body approved (this Phase) |
 | `phase_has_ui` | Current Delivery Phase includes UI (`phase-ui true`) |
 | `design_spec_approved` | **senior-design** visual spec approved (UI Phase) |
@@ -44,8 +45,15 @@ Run the same commands on every OS; only the wrapper differs.
 
 ## Channel (default: chat)
 
-At decision points, **do not** advance the gate or implement until the human
-picks an option in **this** turn.
+Human approval points are listed in `delivery-phase` § 사람 승인 지점: K2 design, K4 Phase
+Plan, Phase detail Plan, Verify, Phase wrap-up. At these points **do not** advance the gate
+or implement until the human picks an option in **this** turn.
+
+Everything else advances **without asking**. The orchestrator runs these itself once the step
+is really done: `kickoff phase_plan` (after K3), `advance document`, `advance plan`,
+`phase-ui true|false`, `advance verify`, `handoff`. Never run an `approve-*`,
+`advance implement` (first time in a Phase), `advance review`, `allow-commit`, `next-phase`,
+`on` or `off` without the human's choice.
 
 ### How to present the choice
 
@@ -56,63 +64,41 @@ picks an option in **this** turn.
    list in chat. Do not invent a fake button UI in markdown.
 3. After an unambiguous choice, run the matching gate CLI command(s) for that option (one decision per turn; a menu item may bundle a documented set). Use `./scripts/gate.sh` on macOS/Linux, `.\scripts\gate.cmd` on Windows, or `python scripts/_gate_cli.py` everywhere (required for Agent on Windows). Then run `status` and report briefly.
 4. If the choice is unclear, ask again — do not run mutating `gate.sh`.
-5. For K1 (after 이해 요약), K2/K3/K4, Phase Explore/Document, and Phase detail Plan: the **same reply** must contain a fenced ```mermaid block and a `글 흐름: … → …` line **above** AskQuestion.  
+5. For K2/K4 and Phase detail Plan: the **same reply** must contain a fenced ```mermaid block and a `글 흐름: … → …` line **above** AskQuestion.  
    Never AskQuestion about a picture that is not in this message.  
-   K2/K3/K4 and detail Plan also include **지금 볼 곳**. Files: open the path in the editor (Cursor: `Cmd+P` / `Ctrl+P`).  
+   They also include **지금 볼 곳**. Files: open the path in the editor (Cursor: `Cmd+P` / `Ctrl+P`).  
    Prompt wording: 바로 위 한눈 그림(이 답변에 그린 Mermaid와 글 흐름). Name the path when there is a file.
 - 보안 점검·재점검·수정·최종 재점검 완료 후 **직접 확인 가이드** before the choice UI. **최종 재점검 `통과` 전** Verify choice UI 금지.
 
 Humans may run the same CLI themselves (equivalent).
 
-Spawned specialists (`senior-*` agents) **must not** run mutating `gate.sh`. Only the orchestrator, after an explicit human choice this turn.
+Spawned specialists (`senior-*` agents) **must not** run mutating `gate.sh`. Only the orchestrator: approvals after an explicit human choice this turn, automatic steps when the step is done.
 
 ### Menu options (Korean — AskQuestion labels or text numbers)
 
-**After K1 이해 요약** (한눈 그림 필수)
-
-1. 이 이해로 전체 설계 초안을 작성해 주세요  
-2. 더 질문하거나 이해를 수정해 주세요  
-3. 지금은 보류할게요  
+**After K1 이해 요약:** no menu. Show the summary + 한눈 그림 and continue to K2.
 
 **After K2 overall design Draft**
 
-1. 이 전체 설계를 합의하고, 이제 문서화해 주세요  
-   → `./scripts/gate.sh approve-design`, then K3 only  
+1. 이 전체 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요  
+   → `./scripts/gate.sh approve-design` → K3 docs → `./scripts/gate.sh kickoff phase_plan` → K4 Draft, then stop  
 2. 설계 내용을 수정해 주세요 (문서화는 아직 하지 않음)  
 3. 지금은 보류할게요  
 
-**After K3 docs**
-
-1. 문서를 확인했습니다. Phase Plan 초안을 작성해 주세요  
-   → `./scripts/gate.sh kickoff phase_plan`, then K4 only  
-2. 문서를 수정해 주세요  
-3. 지금은 보류할게요  
+**After K3 docs:** no menu. List the docs written, run `./scripts/gate.sh kickoff phase_plan`, continue to K4.
 
 **After whole-plan Draft (K4)**
 
-1. 이 전체 계획을 승인하고, Phase 1의 1단계(코드 없이 이해하기)부터 진행해 주세요  
-   → `./scripts/gate.sh approve-plan`, then Phase 1 Explore only  
+1. 이 전체 계획을 승인하고, Phase 1 상세 계획(Plan)까지 진행해 주세요  
+   → `./scripts/gate.sh approve-plan`, then Phase 1 Explore → Document → Plan, then stop (no code)  
    Do **not** run `on` with `approve-plan` (`on` clears `design_approved`).  
 2. 계획 내용을 수정해 주세요 (지금은 승인하지 않음)  
    — same/next message may include edit details  
 3. 지금은 보류할게요. 나중에 이어갈게요  
 
-**After Delivery Explore (Phase N · step explore)**
-
-Must show **senior-architect** output + `역할: 시니어 설계` + 한눈 그림 in this reply.  
-AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)을 보신 뒤, 다음으로 어떻게 할까요?`
-
-1. Explore를 승인하고 Document(문서화)로 진행해 주세요  
-   → `./scripts/gate.sh approve-explore` then `./scripts/gate.sh advance document`  
-2. Explore 내용을 수정해 주세요  
-3. 지금은 보류할게요  
-
-**After Delivery Document (step document)**
-
-1. Document를 승인하고 Plan(상세 계획)으로 진행해 주세요  
-   → `./scripts/gate.sh approve-document` then `./scripts/gate.sh advance plan`  
-2. Document를 수정해 주세요  
-3. 지금은 보류할게요  
+**After Delivery Explore / Document:** no menu.
+Explore needs the **senior-pm** verdict `설계 충분` (`보완 필요` → ask the one 보완 질문 first). Then
+`./scripts/gate.sh advance document` → Document → `./scripts/gate.sh advance plan` → Plan.
 
 **After Phase detail Plan (step plan)**
 
@@ -127,9 +113,7 @@ AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디�
 2. 상세 계획을 수정해 주세요 (구현은 아직 하지 않음)  
 3. 지금은 보류할게요  
 
-**After Implement (optional advance to Verify)**
-
-When Implement work is done and human agrees to verify:  
+**After Implement:** no menu. When the work and related tests are done:
 → `./scripts/gate.sh advance verify` then launch **senior-qa** ∥ (code Phase) **senior-security** 1차 (parallel)
 
 **After Verify (and human user test)**
@@ -156,24 +140,24 @@ While commit is not allowed, commit-creating git commands (`merge` / `pull` / `c
 Chat must include the Review result (`senior-qa` → `senior-architect`). If this is the **last** Phase in the Plan, also include the branch-wide `senior-security` result and repeat the Verify **실행 가이드** and **역할 기여**, updated with the Review result.  
 AskQuestion prompt: `Phase N 리뷰 결과를 보고 어떻게 할까요?`
 
-1. (다음 Phase가 있으면) 이 Phase는 통과. 다음 Phase로 가고, 지금은 조사(Explore)만 해 주세요  
-   → `./scripts/gate.sh next-phase`, then Explore only  
+1. (다음 Phase가 있으면) 이 Phase는 통과. 다음 Phase의 상세 계획(Plan)까지 진행해 주세요  
+   → `./scripts/gate.sh next-phase`, then Explore → Document → Plan, then stop (no code)  
    (next-phase는 커밋 잠금을 다시 건다. 커밋은 next-phase 전에. With the gate enabled it needs step `review`|`human_verify` and `verify_approved=true`.)  
-   **Chat handoff (토큰 절약 · 권장):** `next-phase` / `approve-plan` writes `.cursor/handoff.md`. After gate runs, read that file and show **## 새 Chat handoff**:
+   **Chat handoff (토큰 절약 · 권장):** `next-phase` / `approve-plan` writes `.cursor/handoff.md`. Continue in this chat and mention the file in one line. Only when the human wants a new Chat, stop, read that file and show **## 새 Chat handoff**:
    - Gate snapshot (phase/step)
    - **Start prompt** (copy-paste fenced block) — **모든 도구**
    - Host-specific line (pick one):
      - **Cursor:** Deeplink from handoff (click → new Chat, confirm send). `sessionStart` hook injects summary.
      - **Claude Code:** New session or `/clear` → `SessionStart` hook (`.claude/settings.json`) injects summary; or paste Start prompt.
      - **Codex / Antigravity:** New Agent chat → paste Start prompt; agent reads handoff per `AGENTS.md` on first turn if no hook.
-   - 새 Chat은 **권장**(토큰 절약). 사람이 같은 채팅에서 이어가겠다고 하면 Explore를 이 채팅에서 계속한다. 선택이 없으면 새 Chat handoff를 보여 준 뒤 이 채팅에서 Explore를 시작하지 않는다.
+   - 새 Chat은 토큰 절약용 **권장**일 뿐 멈춤 지점이 아니다. 선택이 없으면 이 채팅에서 계속한다.
 1. (마지막 Phase이면) 이 Phase는 통과. 전체 개발을 마무리해 주세요  
    → do **not** run `next-phase`. Keep **실행 가이드** and **역할 기여** in the reply (or repeat them).  
 2. 아직 문제 있어요. 같은 Phase에서 고쳐 주세요  
    → `./scripts/gate.sh advance implement` (clears verify_approved / allow_commit; Verify again after the fix)  
 3. 지금은 보류할게요  
 
-**approve-plan (K4 → Phase 1):** also writes `.cursor/handoff.md`. When Delivery may start in a **new Chat**, show the same **## 새 Chat handoff** block after `approve-plan`.
+**approve-plan (K4 → Phase 1):** also writes `.cursor/handoff.md`. Same rule: continue in this chat, one-line notice; show the **## 새 Chat handoff** block only when the human wants a new Chat.
 
 When the human picks the **edit** option with extra instructions in the same
 or next message, apply those edits and then re-offer the choice UI. Do not
@@ -190,8 +174,6 @@ treat “edit” alone as approval.
 ./scripts/gate.sh approve-design
 ./scripts/gate.sh kickoff phase_plan
 ./scripts/gate.sh approve-plan
-./scripts/gate.sh approve-explore
-./scripts/gate.sh approve-document
 ./scripts/gate.sh approve-plan-body
 ./scripts/gate.sh phase-ui true|false
 ./scripts/gate.sh approve-design-spec
@@ -224,9 +206,10 @@ python scripts/_gate_cli.py approve-plan
 ## Agent rules
 
 - Never edit `.cursor/gate.json` or `.git/phase-gate.json` directly (Write/StrReplace/Delete or shell redirect).
-- Mutating `gate.sh` only after explicit human choice this turn (AskQuestion
+- Human approval points: `gate.sh` only after explicit human choice this turn (AskQuestion
   answer, numbered reply, or human already ran the CLI).
-- Do not advance on vague “proceed / approve somehow” without a clear selection.
+- Automatic steps: finish the step's artifact first, then advance. Do not ask for approval there.
+- Do not pass an approval point on vague “proceed / approve somehow” without a clear selection.
 - Never offer a chat option whose label is about unlocking or making a git commit.
 - If blocked by hooks, re-offer AskQuestion (or text menu) or show the equivalent
   `./scripts/gate.sh` line.

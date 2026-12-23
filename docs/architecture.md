@@ -4,7 +4,7 @@
 
 ## Overview
 
-사람은 **한 채팅**의 오케스트레이터와만 대화한다. 오케스트레이터는 단계에 맞는 **전문 에이전트**를 띄우고, 사람 선택 후에만 `gate.sh`를 돌린다.  
+사람은 **한 채팅**의 오케스트레이터와만 대화한다. 오케스트레이터는 단계에 맞는 **전문 에이전트**를 띄우고, 승인 지점에서는 사람 선택 후에만, 자동 구간에서는 단계가 끝나면 바로 `gate.sh`를 돌린다.  
 지시(`AGENTS.md` / `CLAUDE.md`)와 **Skill**(Quality bar)은 도구별 스킬 경로에 두고, **Agent 정의**(격리·띄우기)는 도구별 에이전트 경로에 둔다. 게이트는 CLI+git hook으로 공통. 쓰기 차단 훅은 Cursor, Claude Code, Codex, Antigravity에 각각 있다.
 
 ### 현재 구조
@@ -94,7 +94,7 @@ flowchart LR
 
 - **Skill 원본:** `.cursor/skills/` 를 고친 뒤 `.claude/skills/`와 `.agents/skills/`를 같이 맞춘다.
 - **Agent 정의:** 역할 문구를 바꾸면 Cursor / Claude / Antigravity / Codex 네 경로를 같이 맞춘다. Cursor는 `.cursor/agents/`만, Codex는 `.codex/agents/` TOML만 쓴다 (형식 충돌 방지).
-- **게이트 상태:** 원본은 `.git/phase-gate.json` 미러, `.cursor/gate.json`은 보기용. Agent는 직접 수정하지 않고, 사람 선택 후 오케스트레이터가 `gate.sh`만 실행한다.
+- **게이트 상태:** 원본은 `.git/phase-gate.json` 미러, `.cursor/gate.json`은 보기용. Agent는 직접 수정하지 않고 오케스트레이터가 `gate.sh`만 실행한다 (승인 지점은 사람 선택 후).
 - 비밀·사용자 데이터 저장소 없음.
 
 ## External Services

@@ -79,7 +79,7 @@ DEFAULT_GATE: dict[str, Any] = {
     "step": "explore",
     "kickoff_step": "done",
     "allow_commit": False,
-    "note": "사람 결정으로만 전진. 채팅 선택→Agent가 gate CLI 대행 (macOS/Linux: ./scripts/gate.sh, Windows: .\\scripts\\gate.cmd 또는 python scripts/_gate_cli.py), 또는 사람이 동일 명령 실행. Agent는 이 파일을 직접 수정하지 않는다.",
+    "note": "승인 지점(설계·전체 계획·상세 Plan·직접 확인·Phase 마무리)은 사람 결정으로만 통과. 채팅 선택→Agent가 gate CLI 대행 (macOS/Linux: ./scripts/gate.sh, Windows: .\\scripts\\gate.cmd 또는 python scripts/_gate_cli.py), 또는 사람이 동일 명령 실행. Agent는 이 파일을 직접 수정하지 않는다.",
 }
 
 # Used when gate state exists but cannot be read: everything locked until a gate CLI
@@ -643,23 +643,20 @@ def can_advance_to(gate: dict[str, Any], target_step: str) -> tuple[bool, str]:
     """Return (ok, error_message) for advance <target_step>."""
     current = gate.get("step")
 
-    if target_step == "document":
-        if not gate.get("explore_approved"):
+    # Explore -> Document -> Plan needs no human approval, only the order. Kickoff still
+    # does: nothing moves before the human approved the whole Phase Plan (K4).
+    if target_step in ("document", "plan"):
+        if gate.get("enabled") and not gate.get("plan_approved"):
             return (
                 False,
-                "advance document blocked: explore_approved=false. "
-                "Launch senior-architect in Explore, then "
-                "./scripts/gate.sh approve-explore when the human approves.",
+                f"advance {target_step} blocked: plan_approved=false. "
+                "The human approves the whole Phase Plan (K4, approve-plan) first.",
             )
-        return True, ""
-
-    if target_step == "plan":
-        if not gate.get("document_approved"):
+        if target_step == "plan" and current == "explore" and not gate.get("document_approved"):
             return (
                 False,
-                "advance plan blocked: document_approved=false. "
-                "Launch senior-architect or senior-pm in Document, then "
-                "./scripts/gate.sh approve-document when the human approves.",
+                "advance plan blocked: complete Document first "
+                "(advance document; senior-architect or senior-pm).",
             )
         return True, ""
 

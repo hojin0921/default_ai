@@ -16,8 +16,8 @@ Usage: ./scripts/gate.sh <command> [args]
   approve-design         design_approved=true, kickoff_step=docs
   kickoff <step>         Set kickoff_step (discover|design|docs|phase_plan|done)
   approve-plan           requires design_approved; plan_approved=true, kickoff_step=done, step=explore
-  approve-explore        senior-architect Explore approved (this Phase)
-  approve-document       Document step approved (this Phase)
+  approve-explore        Optional: mark Explore done (advance document does it; no human approval needed)
+  approve-document       Optional: mark Document done (advance plan does it; no human approval needed)
   approve-plan-body      senior-pm Plan body approved (this Phase)
   phase-ui true|false    Mark current Delivery Phase UI scope (Plan step)
   approve-design-spec    senior-design visual spec approved (requires phase_has_ui)

@@ -64,6 +64,7 @@ def build_start_prompt(gate: dict[str, Any], plan_rel: str | None) -> str:
         f"Phase {phase} {step_label}부터 delivery-phase Skill대로 진행해줘.",
         "- `.cursor/gate.json`과 Phase Plan·관련 docs만 읽어. 이전 채팅 기록은 없다고 가정.",
         "- Explore→Document→Plan→Implement→Verify→Review 6단계·게이트·전문 에이전트 규칙을 지켜.",
+        "- Explore·Document는 승인 없이 이어서 진행하고, 상세 Plan에서 멈춰 승인을 받아.",
     ]
     if plan_rel:
         lines.append(f"- Phase Plan: `{plan_rel}`")

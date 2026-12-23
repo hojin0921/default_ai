@@ -15,10 +15,10 @@ Large 킥오프를 Delivery Phase 1 전에 다음 순서로 둔다. Delivery 6�
 
 | 단계 | 산출물 | 사람 |
 |------|--------|------|
-| K1 Discover | 질문·이해 요약 (Plan/docs 쓰기 금지) | 설계 초안 진행 / 더 질문 / 보류 |
+| K1 Discover | 질문·이해 요약 (Plan/docs 쓰기 금지) | 질문에 답 (이해 요약 후 자동으로 K2) |
 | K2 Design | `.cursor/plans/<name>-design.md` | 설계 합의 / 수정 / 보류 |
-| K3 Docs | `docs/product.md`, `docs/architecture.md` 등 | 문서 확인 후 Phase Plan / 수정 / 보류 |
-| K4 Phase Plan | `.cursor/plans/<name>.md` (`_template.md`) | 전체 Plan 승인 후 Phase 1 Explore / 수정 / 보류 |
+| K3 Docs | `docs/product.md`, `docs/architecture.md` 등 | 승인 없음 (자동으로 K4) |
+| K4 Phase Plan | `.cursor/plans/<name>.md` (`_template.md`) | 전체 Plan 승인 후 Phase 1 상세 Plan까지 / 수정 / 보류 |
 
 합의 후 **docs가 제품·구조의 진실 원천**이다. `*-design.md`는 합의 스냅샷이다.  
 게이트 필드(`kickoff_step`, `design_approved`)와 `approve-design`은 별도 작업으로 넣는다.  
@@ -28,7 +28,7 @@ Large 킥오프를 Delivery Phase 1 전에 다음 순서로 둔다. Delivery 6�
 - `save_gate`가 새 키를 버려서는 안 된다.
 - 구 `gate.json`에 필드가 없으면: `plan_approved`이면 `design_approved=true`, `kickoff_step=done`.
 - K2 합의 → `./scripts/gate.sh approve-design` (`design_approved=true`, `kickoff_step=docs`, 필요 시 게이트 on).
-- K3 확인 → `./scripts/gate.sh kickoff phase_plan`.
+- K3 완료 → `./scripts/gate.sh kickoff phase_plan` (2026-12-23부터 사람 확인 없이 자동. 승인 지점 기준: `delivery-phase` § 사람 승인 지점).
 - K4 승인 → `./scripts/gate.sh approve-plan`만. **`on`과 묶지 않는다** (`on`은 `design_approved`를 다시 false로 만든다).
 - `approve-plan`은 `design_approved`가 true일 때만 성공한다.
 - `on`은 Large 리셋: `kickoff_step=discover`, `design_approved=false`, `plan_approved=false`. phase 번호는 유지.

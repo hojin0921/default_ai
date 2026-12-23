@@ -31,14 +31,34 @@ You are the **orchestrator**. Do **not** write specialist artifacts yourself (Sm
 | PM 설계 검수 | 없음 | 없음 (사람이 Plan 확인) | 필수 |
 | 보안 | 보안 민감 변경(auth·secret·입력 처리·파일/쉘·dependency·설정)일 때만 `senior-security` **1회** | `senior-security` **1회**. 보류면 `senior-dev` 수정 → 재점검 1회 | 1차 → 최종 재점검. 보류면 수정·재점검 후 최종. **2차 확인 스캔 없음** (§ Security review) |
 | Review 단계 | 없음 | 없음 | 있음 |
-| 사람 승인 | 결과 확인 1회 | Plan 1회 + 결과 확인 1회 | approve-* 전부 |
+| 사람 승인 | 결과 확인 1회 | Plan 1회 + 결과 확인 1회 | 아래 **사람 승인 지점**만 |
 | gate | `off` 권장 | `off` 권장 | `on` |
 
 - **승격:** 작업 중 기준을 넘으면(파일 수 초과, auth·스키마 변경 발견 등) 멈추고 `크기 올림: Small → Medium — <이유>`를 알린 뒤 사람이 고르게 한다. 몰래 키우거나 줄이지 않는다.
 - **품질 바닥:** 크기와 무관하게 해당 `senior-*` **Quality bar**를 지킨다. Small은 spawn만 생략하고, `senior-dev` → `senior-qa` 기준으로 구현·검증한다. Medium UI는 `senior-design` 짧은 스펙 없이 시각을 만들지 않는다. Small이 레이아웃·색·컴포넌트를 바꾸면 Medium으로 올린다.
 - **공통 유지:** Stack pick(첫 앱 코드 전), 관련 테스트 실행, 직접 확인 가이드, secret 금지는 크기와 무관하게 지킨다. 테스트 실패를 무시·삭제·우회하지 않는다.
-- gate `on`이면 크기와 무관하게 approve-* 훅이 적용된다. Small/Medium을 빠르게 하려면 사람이 `gate.sh off`를 고른다.
+- gate `on`이면 크기와 무관하게 게이트 훅(단계 순서, Plan·Verify 승인)이 적용된다. Small/Medium을 빠르게 하려면 사람이 `gate.sh off`를 고른다.
 - Small/Medium의 직접 확인 가이드는 짧게(실행·확인·기대 3줄)도 된다. 관찰 가능한 기대 결과는 남긴다.
+
+### 사람 승인 지점 (원문은 여기)
+
+사람 승인은 **되돌리기 어렵거나 사람만 판단할 수 있는 곳**에만 둔다. 나머지는 묻지 않고 **같은 턴에서 바로 다음 단계로** 간다. 다른 문서는 이 표를 요약만 한다.
+
+| 지점 | 승인 | 이유 / 다음 |
+|------|------|-------------|
+| K1 이해 요약 → K2 | 자동 | 바로 이어지는 K2 설계에서 확인한다 |
+| **K2 전체 설계** | **필수** `approve-design` | 무엇을 만들지 정한다 |
+| K3 docs → K4 | 자동 (`kickoff phase_plan`) | 합의한 설계를 옮겨 적는 일이다 |
+| **K4 전체 Phase Plan** | **필수** `approve-plan` | 범위와 순서를 정한다 |
+| Explore → Document → Plan | 자동 (`advance document` → `advance plan`) | 코드를 바꾸지 않는다. Plan 승인 때 함께 본다 |
+| **Phase 상세 Plan** (UI면 디자인 스펙 포함) | **필수** `approve-plan-body` … | 코드를 쓰기 직전이다 |
+| Implement → Verify | 자동 (`advance verify`) | 구현이 끝나면 검증한다 |
+| **Verify 직접 확인** | **필수** `approve-verify` | 써 본 결과는 사람만 안다. 통과하면 Review까지 자동 |
+| **Review 후 Phase 마무리** | **필수** `next-phase` / 마무리 | `next-phase`가 커밋을 다시 잠그므로 그 전에 사람이 커밋할 시간이 필요하다 |
+
+**자동 구간에서도 멈추고 묻는 경우:** PM 설계 검수 **보완 필요** 질문 · Stack 미정(Stack pick) · 크기 올림 · 합의한 설계나 Phase Plan의 범위를 바꿔야 할 때 · 보안 수정 2회 후에도 보류 · 테스트 실패를 해결하지 못할 때 · 삭제·migration·새 dependency 등 파괴적이거나 승인된 Plan에 없는 작업.
+
+자동 구간의 규칙: 단계 자체는 건너뛰지 않는다(산출물·전문 에이전트·Quality bar 그대로). 단계가 끝날 때마다 `✔ Explore 완료 → Document 진행`처럼 한 줄로 알리고 선택 UI는 내지 않는다. 사람이 도중에 멈춤·수정을 말하면 그것을 따른다.
 
 이하 Role map·Explore design review·Security review(1차→최종 재점검)·Specialist gate map은 **Large** 기준이다.
 
@@ -64,7 +84,7 @@ You are the **orchestrator**. Do **not** write specialist artifacts yourself (Sm
 3. **입력 패키지** (자식은 대화 이력이 없음): current step, In/Out, paths to related docs/plans, previous specialist artifacts, **Stack (Frontend / Backend / Database)** when implementing. No `.env` secrets.  
    For **`senior-security`**: add **scope** + **round** (`1차` | `재점검` | `최종 재점검`) + prior findings when re-scanning. Phase diff at Verify; branch at last Review. Large에서 1차 `통과`면 2차 확인 스캔 없이 **최종 재점검**으로 간다.
 4. If spawn API is missing: **Isolation Pass** — `▶ 전문 에이전트 시작: 시니어 ○○` then follow **only** that skill, then `▶ 전문 에이전트 종료`. Do not mix other roles in that block.
-5. After specialists return: 한눈 그림 (when required), 지금 볼 곳, AskQuestion. Mutating `gate.sh` only after an explicit human choice this turn.
+5. After specialists return: at a **사람 승인 지점**, 한눈 그림 (when required), 지금 볼 곳, AskQuestion, and run the approval `gate.sh` commands only after an explicit human choice this turn. Elsewhere: one-line progress note, run the automatic `gate.sh` command, continue.
 
 Fail: writing plan body, visual spec, app code, or UTG as the orchestrator without launching the specialist (or Isolation Pass).
 
@@ -99,9 +119,9 @@ Fail: writing plan body, visual spec, app code, or UTG as the orchestrator witho
 **Implement 승인 (채팅 ④-1):** gate enabled일 때 순서 고정:  
 `approve-plan-body` → (UI면 `phase-ui true` + `senior-design` + `approve-design-spec`) → `advance implement` → Stack pick → **`senior-dev` only**.
 
-**Small/Medium:** § Task size 표를 따른다 (Small은 spawn 없음, Medium은 표의 에이전트만). gate `on`이면 동일 approve-* 적용.
+**Small/Medium:** § Task size 표를 따른다 (Small은 spawn 없음, Medium은 표의 에이전트만). gate `on`이면 동일한 승인 지점 적용.
 
-**Anti-pattern (실패 · Large):** CreatePlan 후 바로 `src/` 작성. Explore/Document/Plan·전문 에이전트·approve-* 생략. **Explore에서 architect만 하고 PM 설계 검수 생략.** **코드 Phase Verify에서 `senior-security` 생략.**
+**Anti-pattern (실패 · Large):** CreatePlan 후 바로 `src/` 작성. Explore/Document/Plan·전문 에이전트·필수 승인 생략. 자동 구간에서 불필요하게 승인을 물음. **Explore에서 architect만 하고 PM 설계 검수 생략.** **코드 Phase Verify에서 `senior-security` 생략.**
 
 ### Explore design review (required · PM after architect)
 
@@ -111,7 +131,7 @@ Explore는 **설계 초안 → PM 검수** 순서. 오케스트레이터가 설�
 flowchart TB
   A[senior-architect · Explore 초안] --> PM[senior-pm · 설계 검수]
   PM --> V{verdict}
-  V -->|설계 충분| OK[한눈 그림 · approve-explore 메뉴]
+  V -->|설계 충분| OK[한눈 그림 · Document로 자동 진행]
   V -->|보완 필요| Q[설계 보완 질문 · 사람]
   Q --> ANS[사람 답]
   ANS --> AD[senior-architect · 설계 보완 delta]
@@ -121,12 +141,12 @@ flowchart TB
 
 | verdict | 다음 |
 |---------|------|
-| **설계 충분** | Explore **한눈 그림** + `approve-explore` 선택 UI |
+| **설계 충분** | Explore **한눈 그림** + 승인 없이 `advance document` |
 | **보완 필요** | **설계 보완 질문** 1개(한 메시지) → 사람 답 → **`senior-architect` delta** → **PM 재검수** |
 
 - PM 검수 기준: 이 Phase Goal/In/Out, Phase Plan·`docs/product.md`·`docs/architecture.md`, must-have·수락 기준, 빈/에러·auth/data·Out.
 - **보완 필요**면 gaps를 표로 남기고 **질문 하나**만 (K1과 동일 — 목록 덤프 금지).
-- 보완 루프 **최대 2회**. 이후에도 보완 필요면 사람이 Explore 메뉴에서 수정/승인/보류 선택.
+- 보완 루프 **최대 2회**. 이후에도 보완 필요면 사람이 수정 / 이대로 진행 / 보류를 고른다.
 - **알림:** PM 검수 전 `## 설계 검수 시작` · 후 `## 설계 검수 완료` (verdict). 보완 질문 전 `## 설계 보완 질문`.
 
 ### Security review (required · `senior-security`)
@@ -198,18 +218,18 @@ flowchart TB
 
 ### Specialist gate map (enabled · Delivery Phase)
 
-| Step | Launch | Human 승인 → gate (순서) | advance |
+| Step | Launch | 승인 → gate (순서) | advance |
 |------|--------|---------------------------|---------|
-| 1 Explore | `senior-architect` → `senior-pm` | `approve-explore` | `document` |
-| 2 Document | `senior-architect` or `senior-pm` | `approve-document` | `plan` |
-| 3 Plan | `senior-pm` → (UI) `senior-design` | `approve-plan-body` → (UI) `approve-design-spec` | `implement` |
-| 4 Implement | `senior-dev` | (Stack pick if needed) | `verify` |
-| 5 Verify | `senior-qa` ∥ (code Phase) `senior-security` 1차 병렬 | `approve-verify` | `review` |
-| 6 Review | `senior-qa` → `senior-architect` → (last Phase) `senior-security` | Human Verify 메뉴 | `next-phase` / done |
+| 1 Explore | `senior-architect` → `senior-pm` | 자동 (`설계 충분`일 때) | `document` |
+| 2 Document | `senior-architect` or `senior-pm` | 자동 | `plan` |
+| 3 Plan | `senior-pm` → (UI) `senior-design` | **사람** `approve-plan-body` → (UI) `approve-design-spec` | `implement` |
+| 4 Implement | `senior-dev` | 자동 (Stack pick if needed) | `verify` |
+| 5 Verify | `senior-qa` ∥ (code Phase) `senior-security` 1차 병렬 | **사람** `approve-verify` | `review` |
+| 6 Review | `senior-qa` → `senior-architect` → (last Phase) `senior-security` | **사람** Human Verify 메뉴 | `next-phase` / done |
 
 **통과(Verify):** `approve-verify` → `allow-commit` → `advance review` (순서). `verify_approved` 없으면 커밋 훅 차단.
 
-**next-phase / approve-plan:** Phase delivery flags 전부 리셋. Both write **`.cursor/handoff.md`**. After `next-phase`, show **## 새 Chat handoff** (Start prompt + host line: Cursor Deeplink / Claude SessionStart / Codex·Antigravity paste). 새 Chat은 **권장**(토큰 절약). 사람이 같은 채팅에서 이어가겠다고 하면 그 채팅에서 계속한다.
+**next-phase / approve-plan:** Phase delivery flags 전부 리셋. Both write **`.cursor/handoff.md`**. 사람이 다음 Phase를 고르면 **이 채팅에서 Explore→Document→Plan까지 바로 이어간다**. 토큰 절약용 새 Chat 안내(`.cursor/handoff.md`)는 한 줄로만 알리고 답을 기다리지 않는다. 사람이 새 Chat을 원하면 **## 새 Chat handoff**(Start prompt + host line)를 보여 주고 멈춘다.
 
 ### Explicit role override
 
@@ -254,12 +274,11 @@ The primary `senior-*` skill’s **Quality bar** is mandatory. Generic adjective
 
 1. **Explore** — Launch **`senior-architect`**: no code. Requirements, related code, patterns, blast radius, **한눈 그림** (Mermaid + `글 흐름`).  
    Then launch **`senior-pm`**: **설계 검수** (§ Explore design review). Compare architect output to Phase Goal/In/Out and product/architecture docs.  
-   - **`설계 충분`:** show updated **한눈 그림** (if architect revised earlier), **지금 볼 곳**, then AskQuestion for `approve-explore`.  
+   - **`설계 충분`:** show updated **한눈 그림** (if architect revised earlier), then `advance document` without asking.  
    - **`보완 필요`:** show **`## 설계 검수 완료`** + gaps + **one 보완 질문**; after human answer → **`senior-architect` delta** → **PM 재검수** (max 2 loops).  
-   AskQuestion (when sufficient): `바로 위 한눈 그림(이 답변에 그린 Mermaid와 글 흐름)을 보신 뒤, 다음으로 어떻게 할까요?`
 2. **Document** — Update relevant `docs/` / README from evidence only. Foundation product/architecture docs are kickoff **K3**. Phase 1+ Document is **deltas only**.  
-   Show the Explore mermaid again (or the updated one if the flow changed) in chat; put it in the docs you touch if the journey/system changed.
-3. **Plan** — Launch **`senior-pm`** first.  
+   Show the Explore mermaid again (or the updated one if the flow changed) in chat; put it in the docs you touch if the journey/system changed. Then `advance plan` without asking.
+3. **Plan** — Launch **`senior-pm`** first. This is the first stop of the Phase: summarize Explore and the changed docs in 2–4 lines so the human reviews them together with the Plan.  
    **If UI Phase:** `./scripts/gate.sh phase-ui true`, then launch **`senior-design`** for visual spec (required). Attach spec path in Plan (`## Design spec`).  
    **If no UI:** `./scripts/gate.sh phase-ui false`.  
    Detail this Phase (files, order, tests, User Test Guide draft). Wait for human approval before Implement.  
@@ -284,7 +303,7 @@ The primary `senior-*` skill’s **Quality bar** is mandatory. Generic adjective
    ```
 4. **Implement** — Launch **`senior-dev`** only. If UI Phase, dev must follow **`senior-design`** spec path from Plan.  
    If Stack is 미정/empty, **Stack pick first** (no app code). Then minimal changes in the **chosen** Frontend / Backend / Database only. Do not switch stack.  
-   If the product is now runnable, put **실행 가이드** in the chat (준비 / 실행 / 접속) and fill `README.md` Setup + `docs/development.md` from evidence (no guessed commands). If there is nothing to run, say so in one line.
+   If the product is now runnable, put **실행 가이드** in the chat (준비 / 실행 / 접속) and fill `README.md` Setup + `docs/development.md` from evidence (no guessed commands). If there is nothing to run, say so in one line. Then `advance verify` without asking.
 5. **Verify** — Launch **`senior-qa`** ∥ (code Phase) **`senior-security` 1차** in **parallel**. Then (Large) **1차→최종 재점검** (§ Security review; Small/Medium은 § Task size 횟수): 1차 → (통과→최종 | 보류→`senior-dev`→재점검→최종). **최종 재점검 통과** 필수.
    Only after the last required security round passes (Large: **최종 재점검 `통과`**; Small/Medium: § Task size): 직접 확인 가이드 → decision UI. Never `approve-verify` before that.
 
@@ -332,13 +351,13 @@ The primary `senior-*` skill’s **Quality bar** is mandatory. Generic adjective
 ### After each step
 
 Every reply for this Phase work must include the line `역할: 시니어 ○○` (launched specialist, or orchestrator naming whom it launched).  
-Report: what changed, and a **decision UI** for the next human choice when the gate is enabled (or when approval is required). Prefer **`AskQuestion`** (or host equivalent) with Korean options from `guide.md` §4; if unavailable, use numbered Korean text. When the choice is “approve this design/docs/plan”, show a small **Mermaid 한눈 그림**, then **지금 볼 곳** (채팅 안 그림 + 에디터에서 열 실제 경로). After Explore/Document, show the step’s **한눈 그림**. After Implement, show **실행 가이드** if runnable. After Verify, show **직접 확인 가이드** first (and **실행 가이드** then **역할 기여** first if this is the last Phase). Do not advance the gate without an explicit choice this turn.
+Report: what changed. At a **사람 승인 지점**, add a **decision UI**; at an automatic step, continue to the next step in the same turn. Prefer **`AskQuestion`** (or host equivalent) with Korean options from `guide.md` §4; if unavailable, use numbered Korean text. When the choice is “approve this design/docs/plan”, show a small **Mermaid 한눈 그림**, then **지금 볼 곳** (채팅 안 그림 + 에디터에서 열 실제 경로). After Explore/Document, show the step’s **한눈 그림**. After Implement, show **실행 가이드** if runnable. After Verify, show **직접 확인 가이드** first (and **실행 가이드** then **역할 기여** first if this is the last Phase). Do not pass a 사람 승인 지점 without an explicit choice this turn.
 
 ### Gate (when the phase gate is enabled)
 
 - Source of truth is the `.git/phase-gate.json` mirror (`gate.json` is the view), not plan Status markdown.
 - Never edit `gate.json` or the mirror directly.
-- After an explicit human chat choice, run the matching `./scripts/gate.sh` command; otherwise re-offer the menu (terminal CLI is equivalent).
-- **Per-step flags:** `explore_approved`, `document_approved`, `plan_body_approved`, `design_spec_approved` (if UI), `verify_approved`. See **Specialist gate map** above.
+- **사람 승인 지점:** after an explicit human chat choice, run the matching `./scripts/gate.sh` command; otherwise re-offer the menu (terminal CLI is equivalent). **자동 구간:** run `advance document` / `advance plan` / `advance verify` / `phase-ui` yourself when the step is done.
+- **Per-step flags:** `explore_approved`, `document_approved` (완료 기록. `advance`가 자동으로 켠다), `plan_body_approved`, `design_spec_approved` (if UI), `verify_approved`. See **Specialist gate map** above.
 - Code writes require `plan_approved`, step `implement` or `verify` (before `approve-verify`), and for **implement**: `plan_body_approved` + (`design_spec_approved` if `phase_has_ui`). After `approve-verify`, code writes are **blocked** (verify·review·human_verify). To fix code: `advance implement` (resets `verify_approved`·`allow_commit`) → Verify again.
 - `allow-commit` requires `verify_approved` when enabled. While commit is not allowed, commit-creating git commands (`merge`·`pull`·`cherry-pick`·`revert`·`rebase`·`am` …) are blocked too (`.githooks/pre-merge-commit`).

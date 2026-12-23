@@ -231,6 +231,11 @@ def main(argv: "list[str]") -> int:
         if reset:
             gate["verify_approved"] = False
             gate["allow_commit"] = False
+        # No human approval for these two: moving on records that the step is done.
+        if gate.get("step") == "explore" and step == "document":
+            gate["explore_approved"] = True
+        if gate.get("step") == "document" and step == "plan":
+            gate["document_approved"] = True
         gate["step"] = step
         save_gate(gate, root)
         print(json.dumps(load_gate(root), ensure_ascii=False, indent=2))

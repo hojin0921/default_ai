@@ -30,9 +30,10 @@ Do **not** skip to K4. Do **not** write a Phase Plan during K1.
 
 **First K1 reply:** show a short friendly **시작 가이드** (`guide.md` §3-0). If they already described the product, use it—do not make them paste the template. Map the first prompt onto §3-0 fields. Skip a field only when the answer is **specific** (who, what done looks like, must-have cut, surface, data/auth, Out). Vague adjectives are holes. Then ask **exactly one** question for the first remaining hole (AskQuestion). If every §3-0 field is already specific, go to the 이해 요약 without extra questions. The 이해 요약 still restates every checklist item. Tone: kind, short, Korean.
 
-Decision UI after each step: prefer **`AskQuestion`** (or host equivalent); else numbered `1` / `2` / `3`.  
+Human approval in kickoff is only at **K2** and **K4** (`delivery-phase` § 사람 승인 지점). K1 → K2 and K3 → K4 continue in the same turn without asking.  
+Decision UI at K2/K4 (and for K1 questions): prefer **`AskQuestion`** (or host equivalent); else numbered `1` / `2` / `3`.  
 **한 메시지에 질문 하나.** K1에서 확인 질문 6개를 한 번에 나열하지 않는다.  
-Do not run mutating `gate.sh` until they pick an option this turn.
+Do not run `approve-design` / `approve-plan` until they pick an option this turn.
 
 ### 한눈 그림 (같은 답변에 반드시)
 
@@ -61,9 +62,10 @@ Before the choice UI, always put this block **after** the Mermaid:
 AskQuestion `prompt` must say the picture is **바로 위**, and name the real path when there is a file, e.g.  
 `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 .cursor/plans/<name>-design.md 를 연 뒤 어떻게 할까요?`
 
-Before every K1 (after 이해 요약), K2/K3/K4, and Phase Explore/Document/Plan choice:
+Before every K2, K4, and Phase detail Plan choice:
 1. Put the **한눈 그림 블록** in **this reply** (Mermaid fence + 글 흐름). Do not AskQuestion about a picture that is missing from this message.
-2. For K2/K3/K4 and Delivery Plan, also put **지금 볼 곳**.
+2. Also put **지금 볼 곳**.  
+At K1 이해 요약, K3, Explore and Document there is no choice UI: still show the 한눈 그림, then continue.
 
 K1 diagram: current understanding (who → does what → result). Unknown = a node `미정`.  
 K2 diagram: user journey and/or system (who → what → where). Same figure goes into `*-design.md`.  
@@ -71,8 +73,8 @@ K4 diagram: Phase 1→N left-to-right (or top-down) with short titles. Same figu
 K3: reuse the agreed K2 diagram in chat; do not invent a new architecture.
 
 K2 option 1 → `./scripts/gate.sh approve-design` then K3.  
-K3 option 1 → `./scripts/gate.sh kickoff phase_plan` then K4.  
-K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore only. Do **not** run `on` together with `approve-plan` (`on` clears `design_approved`).
+K3 done → `./scripts/gate.sh kickoff phase_plan` then K4 (no choice needed).  
+K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Document → Plan, stop there. Do **not** run `on` together with `approve-plan` (`on` clears `design_approved`).
 
 ### K1 Discover
 
@@ -97,15 +99,9 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore only. Do *
    - Do **not** ask frontend/backend/DB languages here. That is **구현 직전** (`delivery-phase` Stack pick — **contextual** options from design). If they already named a stack in the first prompt, record it; otherwise leave Stack as **미정**.  
 3. Do **not** write `.cursor/plans/` Phase Plan, `docs/` body, or `src/`.
 4. Go to the 이해 요약 only when every checklist item has a specific answer **or** a stated default. Do not end K1 after 4–7 broad questions if holes remain. Do not treat a short question round as permission to leave a hole.  
-   Then summarize **every** checklist item (구체 답 또는 명시한 기본값), then the **한눈 그림 블록** (Mermaid + 글 흐름) in this reply, then:
+   Then summarize **every** checklist item (구체 답 또는 명시한 기본값), then the **한눈 그림 블록** (Mermaid + 글 흐름) in this reply, then continue to **K2 in the same turn** without asking. The human corrects a wrong understanding at the K2 choice. Mark every stated default as `(기본값)` so it is easy to spot.
 
-   AskQuestion prompt: `바로 위 한눈 그림(이 답변에 그린 Mermaid)을 보신 뒤, 전체 설계 초안으로 갈까요?`
-
-   1. 이 이해로 전체 설계 초안을 작성해 주세요 → K2 only  
-   2. 더 질문하거나 이해를 수정해 주세요  
-   3. 지금은 보류할게요  
-
-   If still ambiguous after the cap or ~2 “제안해” loops on the same hole, propose defaults for the rest and ask to proceed to K2.
+   If still ambiguous after the cap or ~2 “제안해” loops on the same hole, state defaults for the rest and proceed to K2.
 
 ### K2 Design
 
@@ -117,8 +113,8 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore only. Do *
 
    AskQuestion prompt: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 .cursor/plans/<short-name>-design.md 를 연 뒤 어떻게 할까요?`
 
-   1. 이 전체 설계를 합의하고, 이제 문서화해 주세요  
-      → `./scripts/gate.sh approve-design`, then K3 only  
+   1. 이 전체 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요  
+      → `./scripts/gate.sh approve-design`, then K3 and K4 Draft  
    2. 설계 내용을 수정해 주세요 (문서화는 아직 하지 않음)  
    3. 지금은 보류할게요  
 
@@ -131,15 +127,8 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore only. Do *
    - `docs/README.md` status
    Leave development/testing/deployment TODO if unknown.
 2. Mark `*-design.md` Status **Documented** (optional).
-3. Do **not** write Phase Plan yet.
-4. End with the agreed K2 **한눈 그림** (do not invent a new one), then **지금 볼 곳** of every docs path written this step, then:
-
-   AskQuestion prompt: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 docs/product.md (및 안내한 경로)를 연 뒤 어떻게 할까요?`
-
-   1. 문서를 확인했습니다. Phase Plan 초안을 작성해 주세요  
-      → `./scripts/gate.sh kickoff phase_plan`, then K4 only  
-   2. 문서를 수정해 주세요  
-   3. 지금은 보류할게요  
+3. Do **not** write Phase Plan before the docs are done.
+4. End with the agreed K2 **한눈 그림** (do not invent a new one), then **지금 볼 곳** of every docs path written this step. Then run `./scripts/gate.sh kickoff phase_plan` and continue to K4 without asking. If writing the docs shows that the agreed design must change, stop and ask instead.
 
 ### K4 Phase Plan
 
@@ -152,8 +141,8 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore only. Do *
 
    AskQuestion prompt: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 .cursor/plans/<short-name>.md 를 연 뒤 어떻게 할까요?`
 
-   1. 이 전체 계획을 승인하고, Phase 1의 1단계(코드 없이 이해하기)부터 진행해 주세요  
-      → `./scripts/gate.sh approve-plan`, then Phase 1 Explore only  
+   1. 이 전체 계획을 승인하고, Phase 1 상세 계획(Plan)까지 진행해 주세요  
+      → `./scripts/gate.sh approve-plan`, then Phase 1 Explore → Document → Plan, stop before code  
    2. 계획 내용을 수정해 주세요 (지금은 승인하지 않음)  
    3. 지금은 보류할게요. 나중에 이어갈게요  
 
@@ -162,4 +151,4 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore only. Do *
 - Writing application code under `src/` (or equivalent)
 - Skipping K1–K3
 - Skipping to Implement
-- Editing `.cursor/gate.json` directly, or advancing the gate without an explicit human chat choice
+- Editing `.cursor/gate.json` directly, or passing a human approval point (K2, K4) without an explicit human chat choice

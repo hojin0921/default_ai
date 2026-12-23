@@ -15,7 +15,7 @@
 - 오케스트레이터는 **단계 전환과 게이트만**. 기획·설계·디자인·코드·검수 본문은 해당 에이전트만 쓴다
 - Cursor, Claude Code, Codex, Antigravity에서 **사람 경험은 같게** (한 창, 같은 단계, 같은 승인)
 - 킥오프 K1–K4, Large Delivery 6단계, `./scripts/gate.sh` + 채팅 선택(카드 또는 번호)은 **유지**. 일상 작업 기본은 Small/Medium. 크기와 무관하게 Quality bar·테스트·직접 확인은 유지
-- 화면이 있는 Phase는 Plan에서 **디자인 에이전트 필수**. gate enabled 시 Delivery 단계마다 `approve-explore` / `approve-document` / `approve-plan-body` / `approve-design-spec`(UI) / `approve-verify` 없이 advance·코드·커밋 훅 차단
+- 화면이 있는 Phase는 Plan에서 **디자인 에이전트 필수**. 사람 승인은 꼭 필요한 곳(K2 설계·K4 전체 계획·Phase 상세 Plan·Verify 직접 확인·Phase 마무리)에만 두고 나머지 단계는 자동으로 이어진다. gate enabled 시 `approve-plan-body` / `approve-design-spec`(UI) 없이 코드, `approve-verify` 없이 Review·커밋 차단
 - 클론·폴더 복사 후 `install-hooks` 한 번 (훅 설치·병합). 새 프로젝트는 `new-project` 스크립트가 복사·병합·훅 설치까지. 스킬은 심볼릭 링크 없이 실파일
 - 기존과 같이 워크플로·역할 **Skill 9개**가 도구별 경로에 있다 (Quality bar 원본)
 

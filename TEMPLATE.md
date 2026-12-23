@@ -23,7 +23,7 @@ Human(목표·채팅 승인·사용자 테스트)
 | Human Review | 사람 + `docs/ai/agent-workflow.md` | 승인·검수 |
 
 Skills는 워크플로(`project-kickoff` / `delivery-phase` / `phase-gate`)와 역할(`senior-architect` / `pm` / `design` / `dev` / `qa` / `security`)로 나뉜다.  
-한 채팅의 오케스트레이터가 단계마다 전문 에이전트(`senior-*`)를 띄움. **담당 산출물 건너뛰기 금지** — Verify(코드 Phase)는 **`senior-security` Phase diff**, 마지막 Review는 **`senior-security` branch 전체**. gate enabled 시 `approve-explore` / … / `approve-verify` 후에만 advance·코드·커밋. 사람용: [`guide.md`](guide.md) §2-2 · §3-5.
+한 채팅의 오케스트레이터가 단계마다 전문 에이전트(`senior-*`)를 띄움. **담당 산출물 건너뛰기 금지** — Verify(코드 Phase)는 **`senior-security` Phase diff**, 마지막 Review는 **`senior-security` branch 전체**. 사람 승인은 K2 설계·K4 전체 계획·상세 Plan·직접 확인·Phase 마무리에만 있고 나머지 단계는 자동으로 이어진다. 사람용: [`guide.md`](guide.md) §2-2 · §3-5.
 
 Plugins에 해당하는 것: **이 레포 전체를 템플릿으로 복사**하면 Skills+Hooks+Rules가 함께 간다.
 (나중에 Cursor Marketplace Plugin으로 재패키징 가능.)

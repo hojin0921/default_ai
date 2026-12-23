@@ -27,13 +27,14 @@ flowchart TB
     K2A[K2 설계 초안\n시니어 설계]
     K2PM[K2 설계 검수\n시니어 기획]
     K3[K3 docs]
+    OK2[사람 승인 · 설계]
     K4[K4 Phase Plan]
-    OK[사람 승인]
-    K1 --> K2A --> K2PM --> K3 --> K4 --> OK
+    OK[사람 승인 · 전체 계획]
+    K1 --> K2A --> K2PM --> OK2 --> K3 --> K4 --> OK
   end
   subgraph loop["③ Delivery Phase 1…N"]
     EXP[Explore\n설계→PM 검수]
-    REST[Document→Plan→Implement\n→Verify→Review]
+    REST[Document→Plan · 사람 승인\n→Implement→Verify · 직접 확인\n→Review]
     HV[Human Verify]
     EXP --> REST --> HV
   end
@@ -64,7 +65,16 @@ flowchart TB
 
 ### 0-2. Phase 6단계 + 전문 에이전트 (Large)
 
-Large Phase 안에서 **건너뛰지 않는** 순서. Small/Medium은 §0-1 크기 표를 따른다. 사람은 각 결정 지점에서 **채팅 선택**(또는 번호).
+Large Phase 안에서 **건너뛰지 않는** 순서. Small/Medium은 §0-1 크기 표를 따른다. 사람은 **꼭 필요한 승인 지점**에서만 **채팅 선택**(또는 번호)을 하고, 나머지 단계는 AI가 묻지 않고 이어서 진행한다.
+
+| 사람이 승인하는 곳 | 자동으로 넘어가는 곳 |
+|---|---|
+| K2 전체 설계 · K4 전체 계획 | K1 이해 요약 → K2, K3 docs → K4 |
+| Phase 상세 Plan (코드 쓰기 직전) | Explore → Document → Plan |
+| Verify 직접 확인 | Implement → Verify, 통과 후 Review |
+| Phase 마무리 (커밋한 뒤 다음 Phase) | 다음 Phase Explore → Plan |
+
+자동 구간에서도 보완 질문, 개발 언어 선택, 범위·크기 변경, 풀리지 않는 보안 보류·테스트 실패가 있으면 멈추고 묻는다. 원문: `delivery-phase` § 사람 승인 지점.
 
 ```mermaid
 flowchart LR
@@ -92,10 +102,10 @@ flowchart TB
 
 | # | 단계 | 전문 에이전트 | 사람 |
 |---|------|---------------|------|
-| 1 | Explore | 시니어 설계 → **시니어 기획(설계 검수)** | 한눈 그림·검수 결과·(보완 시) 질문 답 |
-| 2 | Document | 설계/기획 | docs 확인 |
-| 3 | Plan | 기획 → (UI) 디자인 | Plan 승인 |
-| 4 | Implement | 개발 (Stack pick 후) | 실행 가이드로 켜 보기 |
+| 1 | Explore | 시니어 설계 → **시니어 기획(설계 검수)** | 승인 없음 · (보완 시) 질문 답 |
+| 2 | Document | 설계/기획 | 승인 없음 |
+| 3 | Plan | 기획 → (UI) 디자인 | **Plan 승인** (Explore·docs 요약도 함께 확인) |
+| 4 | Implement | 개발 (Stack pick 후) | 승인 없음 · 실행 가이드로 켜 보기 |
 | 5 | Verify | QA ∥ 보안 1차 병렬 (§0-3) | 보안 결과·직접 확인 후 선택 |
 | 6 | Review | QA → 설계 → (마지막) 보안 | 검수 후 선택 |
 
@@ -152,7 +162,7 @@ flowchart LR
   Gate --> U
 ```
 
-글 흐름: **사람 승인** → **오케스트레이터가 해당 시니어 에이전트 spawn** → **산출물** → **사람 선택** → (gate) **다음 단계**
+글 흐름: **오케스트레이터가 해당 시니어 에이전트 spawn** → **산출물** → (승인 지점이면 **사람 선택**) → (gate) **다음 단계**
 
 ---
 
@@ -191,10 +201,9 @@ flowchart LR
 
 **공통 흐름**
 
-1. Review 후 메뉴(§4-2 ⑧) **1번(다음 Phase)** → `next-phase` (커밋은 그 전에)
-2. 채팅 **## 새 Chat handoff** 확인 (Start prompt + 도구별 안내)
-3. 위 표대로 **새 세션** → Explore 시작 (**권장**, 토큰 절약)
-4. 같은 채팅 이어가기: Start prompt만 붙여넣기 (토큰 계속 쌓임). **필수 아님**
+1. Review 후 메뉴(§4-2 ⑤) **1번(다음 Phase)** → `next-phase` (커밋은 그 전에)
+2. 기본은 **같은 채팅에서 바로** 다음 Phase의 Explore → Document → Plan까지 진행한다 (토큰은 계속 쌓임)
+3. 토큰을 아끼려면 “새 Chat으로 할게”라고 말한다 → **## 새 Chat handoff**(Start prompt + 도구별 안내) → 위 표대로 **새 세션** (**권장**, 필수 아님)
 
 `install-hooks` 실행 시 Cursor·Claude Code handoff 훅 Python 경로가 맞춰집니다. `.cursor/handoff.md`는 gitignore. 상태는 `.cursor/gate.json`.
 
@@ -416,7 +425,7 @@ git init
 | 사람 | AI |
 |------|-----|
 | 무엇을 만들지, 필수 기능 확정 | Plan 초안, 구현, 자동 테스트 |
-| Plan / 단계 / Phase를 **채팅에서 선택·승인** (버튼 또는 번호) | 선택에 맞춰 `./scripts/gate.sh` 대행 |
+| 설계 / 전체 계획 / 상세 Plan / 직접 확인 / Phase 마무리를 **채팅에서 선택·승인** (버튼 또는 번호) | 선택에 맞춰 `./scripts/gate.sh` 대행. 나머지 단계는 바로 진행 |
 | Guide대로 **직접** 테스트·검수 | User Test Guide · 리뷰 초안 |
 | (선택) 터미널에서 동일 `gate.sh` 직접 실행 | `gate.json` **직접** 수정 · **선택 없는** 자가 승인 **금지** |
 
@@ -424,7 +433,7 @@ git init
 
 사람은 **채팅 하나**. 단계가 되면 **오케스트레이터**가 해당 전문 에이전트를 띄운다.  
 역할 Skill(`senior-*`)은 Quality bar다. 기획·설계·디자인·개발·QA·보안 **본문은 그 에이전트**가 쓴다. 오케스트레이터가 Skill만 바꿔 본문을 쓰는 것은 실패다.  
-**건너뛰기 금지:** gate enabled 시 **단계마다** 해당 전문 에이전트 산출물 + `approve-*` 없이는 다음 step·코드·커밋 **훅 차단**. UI Phase는 `approve-design-spec` 포함. Verify 통과는 `approve-verify` → `allow-commit`.  
+**건너뛰기 금지:** 단계마다 해당 전문 에이전트 산출물이 있어야 한다. gate enabled 시 단계 순서를 건너뛰거나 Plan·Verify 승인 없이 코드·커밋을 하면 **차단**. UI Phase는 `approve-design-spec` 포함. Verify 통과는 `approve-verify` → `allow-commit`.  
 Marketplace에 봇을 여러 개 설치하는 구조는 아니다. spawn이 안 되면 Isolation Pass(`▶ 전문 에이전트 시작`)로 같은 흐름을 유지한다.  
 AI 응답에 `역할: 시니어 ○○`이 붙는 것이 정상이다. 각 역할 Skill의 **Quality bar**를 충족해야 한다.
 
@@ -554,18 +563,18 @@ AI는 먼저 §3-0 시작 가이드를 보여 준 뒤, **질문 하나씩** 한�
 질문은 넓은 한두 개가 아니라, 설계에 필요한 구멍을 메운다. 예: 누구용, 성공이 뭔지, 지금 vs 나중, 화면 흐름, 빈 화면·에러, 로그인·데이터, 안 하는 것.  
 첫 설명에 이미 **구체적으로** 나온 §3-0 칸은 건너뛴다. 빈·흐린 칸만 묻는다. 첫 설명이 충분하면 질문 없이 이해 요약으로 갈 수 있다.
 프론트·백엔드·DB 언어는 K1에서 묻지 않는다. **구현해 주세요를 고른 뒤**, 코드를 쓰기 전에 번호로 하나씩 고른다.  
-충분히 알면 이해 요약과 **한눈 그림**이 나온 뒤, 설계 초안으로 갈지 묻는다.
+충분히 알면 이해 요약과 **한눈 그림**을 보여 주고 바로 설계 초안(K2)으로 이어간다. 잘못 이해한 부분은 K2 메뉴에서 고친다.
 
 ### 3-2. 전체 설계 합의 (K2)
 
 채팅 **메시지 바로 위(이 답변 안)** 한눈 그림과, AI가 적어 준 **지금 볼 곳** 경로를 에디터에서 연다 (파일 트리 또는 Cursor `Cmd+P` / `Ctrl+P`).  
 보통 `.cursor/plans/<이름>-design.md`. 그림은 선택 카드 위 답변 안에 있고, 별도 앱이 아니다.  
-읽은 뒤 선택 UI: 합의하고 문서화 / 설계 수정 / 보류.
+읽은 뒤 선택 UI: 합의하고 Phase Plan 초안까지 / 설계 수정 / 보류.
 
 ### 3-3. docs 문서화 (K3)
 
 같은 그림(채팅 안)과 **지금 볼 곳**의 `docs/product.md`, `docs/architecture.md` 등을 에디터에서 연다.  
-읽은 뒤 선택 UI: Phase Plan 초안 작성 / 문서 수정 / 보류.
+합의한 설계를 옮겨 적는 단계라 승인을 받지 않고 바로 K4로 간다. 고칠 점은 K4 메뉴에서 함께 말한다.
 
 ### 3-4. Phase Plan 검토 후 채팅에서 선택 (K4)
 
@@ -586,8 +595,8 @@ AI는 먼저 §3-0 시작 가이드를 보여 준 뒤, **질문 하나씩** 한�
 
 | # | 단계 | 주 역할 | 채팅 예시 | 사람 할 일 |
 |---|------|---------|-----------|------------|
-| 1 | Explore | 설계 → **기획(설계 검수)** | `코드 작성하지 말고 이해해` | **설계 검수**·한눈 그림·(보완 질문) 확인 |
-| 2 | Document | 설계/기획 | `이해한 내용을 문서화해` | 그림+docs 확인 |
+| 1 | Explore | 설계 → **기획(설계 검수)** | `코드 작성하지 말고 이해해` | 없음 (보완 질문이 있으면 답) |
+| 2 | Document | 설계/기획 | `이해한 내용을 문서화해` | 없음 (자동 진행) |
 | 3 | Plan | 기획 → (UI면) 디자인 | `이 기능을 어떻게 구현할지 계획해` | **한눈 그림**+파일 확인 후 **메뉴에서 선택** |
 | 4 | Implement | 개발 | (승인 후) 스택 미정이면 프론트→백→DB 번호 선택, 그다음 구현 | 실행 가능하면 **실행 가이드**로 켜 보기 |
 | 5 | Verify | QA ∥ (코드) 보안 1차 병렬 → (Large) 1차→최종 재점검 · (Medium) 1회 | `테스트·검증하고 보안도 점검해` | **보안 점검 시작/완료**·결과·**직접 확인 가이드** 후 **메뉴에서 선택** |
@@ -606,19 +615,19 @@ Verify 채팅 순서: **QA ∥ 보안 점검 시작** → **보안 점검 완료
 
 **최종 재점검 통과** 전에는 Verify 메뉴(`approve-verify`)를 고를 수 없다.
 
-결정 지점마다 AI는 선택 UI(가능하면 버튼)를 낸다. 사용자가 고르기 전에 게이트를 전진하거나 구현하지 않는다.  
+승인 지점마다 AI는 선택 UI(가능하면 버튼)를 낸다. 사용자가 고르기 전에 그 지점을 넘거나 구현하지 않는다. 그 외 단계는 묻지 않고 이어간다.  
 응답에 **지금 역할**(`역할: 시니어 ○○`)이 보여야 한다.
 
-**gate enabled일 때 단계별 승인 (훅 강제):**
+**gate enabled일 때 단계별 게이트 명령:**
 
-| 단계 | 에이전트 | 사람 승인 → gate |
+| 단계 | 에이전트 | 승인 → gate |
 |------|----------|------------------|
-| Explore | 설계 → **기획(설계 검수)** | `approve-explore` → `advance document` |
-| Document | 설계/기획 | `approve-document` → `advance plan` |
-| Plan | 기획 → (UI) 디자인 | `approve-plan-body` → (UI) `approve-design-spec` → `advance implement` |
-| Implement | 개발 | (Stack pick) → `advance verify` |
-| Verify | QA ∥ (코드) 보안 1차 병렬 → (Large) 1차→최종 재점검 · (Medium) 1회 | `approve-verify` → (통과 시) `allow-commit` → `advance review` |
-| Review | QA→설계 → (마지막) 보안 | Human Verify → `next-phase` (커밋 잠금 다시 걸림 · 커밋은 그 전에) |
+| Explore | 설계 → **기획(설계 검수)** | 자동 `advance document` |
+| Document | 설계/기획 | 자동 `advance plan` |
+| Plan | 기획 → (UI) 디자인 | **사람** `approve-plan-body` → (UI) `approve-design-spec` → `advance implement` |
+| Implement | 개발 | (Stack pick) → 자동 `advance verify` |
+| Verify | QA ∥ (코드) 보안 1차 병렬 → (Large) 1차→최종 재점검 · (Medium) 1회 | **사람** `approve-verify` → (통과 시) `allow-commit` → `advance review` |
+| Review | QA→설계 → (마지막) 보안 | **사람** Human Verify → `next-phase` (커밋 잠금 다시 걸림 · 커밋은 그 전에) |
 
 `approve-verify` 뒤에는 코드 쓰기가 막힌다 (verify·review·human_verify). 고치려면 `advance implement`(검증 승인·커밋 허용 초기화) → 수정 → Verify 다시.
 
@@ -704,7 +713,7 @@ K1(질문 라운드)에서는 프론트·백·DB를 묻지 않는다.
 ## 4. Phase Gate — 채팅 선택 (기본) / 터미널 (동등)
 
 강제 검사의 진실 원천은 Plan Status가 아니라 **게이트 상태 파일**(`.git/phase-gate.json` 미러, 보기용 `.cursor/gate.json`)이다.  
-전진 채널: **채팅에서 명시 선택 → AI가 `./scripts/gate.sh` 실행**, 또는 사람이 같은 명령을 터미널에서 실행.
+승인 지점: **채팅에서 명시 선택 → AI가 `./scripts/gate.sh` 실행**. 자동 구간: 단계가 끝나면 AI가 바로 실행. 또는 사람이 같은 명령을 터미널에서 실행.
 
 정확히는 `.git/phase-gate.json`(미러)이 원본이고 `.cursor/gate.json`은 보기용 사본이다(git 추적 안 함). 둘 다 `gate.sh`만 쓴다. 그래서 `git stash`·`checkout`·`reset`이나 `.cursor` 삭제로는 게이트가 꺼지지 않고, 미러가 깨지면 모두 잠긴 상태(fail-closed)가 되며 `gate.sh` 상태 변경 명령 하나로 복구된다. 게이트가 켜져 있으면 게이트 도구(`.githooks/`, `.git/hooks/`, `.git/config`와 `git config` 쓰기, `.cursor/hooks/`, `.cursor/hooks.json`, `.claude/settings.json`·`.claude/settings.local.json`, `~/.claude/settings.json`, `scripts/` 아래 전부(새 파일·폴더 포함)) 수정도 막히므로, 도구를 고칠 때는 먼저 `gate.sh off`.  
 남은 위험(best-effort): 이 훅은 best-effort 셸 해석이며 같은 사용자 권한의 의도적 우회를 완전히 막지 못한다. 상대 경로는 이제 저장소 루트·훅 payload `cwd`·`cd`/`pushd`/`Set-Location` 대상 전부에서 판정하므로 `cd .git; rm phase-*` → `cd .cursor; rm g*` 같은 2단계 삭제와 `cd .claude && echo > settings.local.json`은 막힌다(`cd "$X"`·`cd -`처럼 위치를 모르면 게이트 on일 때 보호 파일 이름과 겹치는 경로를 보수적으로 차단). 같은 명령 안의 우회도 판정한다: 폴더 내용 복사(`cd .git && cp -R /tmp/f/. .`, `rsync -a /tmp/f/ .`, `ditto`, `cp -t`)는 대상 폴더 자체를, 링크(`ln -s scripts s`, 하드링크, `cp -s/-l`)는 링크 원본을, 압축 해제(`tar -x`·`bsdtar`·`unzip`·`cpio -i/-p`)는 `-C`/`-d`/`-D` 폴더(없으면 현재 폴더)를, `find … -delete/-exec/-execdir/-ok`는 검색 루트를 쓰기 대상으로 본다. 저장소 루트 자체는 대상에서 빼고, 대신 복사 원본 폴더의 최상위 이름을 검사한다(원본을 읽을 수 없거나 압축 해제·`find .`처럼 이름을 모르면 게이트 on일 때 차단). 홈 외 `$VAR`·`${VAR}`·백틱 경로는 게이트 on일 때 변수 뒤 부분이 보호 경로 이름과 겹치면 차단한다(`D=scripts; echo > $D/lib/gate_hook.py`, 변수만인 `rm -rf $D`도 차단). 게이트 on에서는 다음 구문 자체를 차단한다(정밀 해석 없이 포괄 차단): 작은따옴표 밖 `$(…)`·`<(…)`·`>(…)`·백틱이 쓰기 명령(cp·mv·rm·ln·install·rsync·ditto·tar·unzip·cpio·tee·dd·truncate·touch·mkdir·chmod·`sed -i`·`perl -i`·`>`/`>>` 등)과 한 명령에 있을 때(`bash -c`·`eval` 안이면 작은따옴표도 무시), 저장소 루트로 들어가는 폴더 내용 복사(`cp -R src/. .`, `rsync src/ .`)가 같은 명령의 다른 쓰기와 함께 있을 때(원본 채우기·`ln -sfn` TOCTOU), `find … -exec/-execdir/-ok/-okdir`와 `xargs`·`parallel`이 쓰기 명령·셸·인터프리터·`sed|perl -i`를 실행할 때, `tar`/`bsdtar`/`gtar`의 `-P`·`-s`·`--absolute-names`·`--transform`·`--xform`, `unzip -:`/`-^`, `--no-absolute-filenames` 없는 `cpio -i/-p`, 그리고 대상이 루트나 보호 폴더인 `rsync --files-from`·`--include-from`·`-R`/`--relative`. 이 때문에 게이트 on에서는 `echo x > $(mktemp)`, `find src -exec rm {} +`, `ls | xargs rm`, `mkdir -p b && cd b && cp -R ../t/. .`, `tar -xpsf …`도 막힌다(읽기용 `echo $(date)`, `git log --since=$(date +%F)`, `find … -exec grep`, `xargs grep`, `tar -tf`는 허용). 게이트 off에는 이 규칙들이 적용되지 않는다. 그래도 탐지하지 못하는 것: 알 수 없는 디렉터리나 변수 뒤에서 보호 파일과 이름이 겹치지 않는 새 파일 생성(`echo > $OUT/app.py`는 허용), 변수로 만든 앱 코드 경로(`D=src; echo > $D/a.ts`는 코드 게이트를 못 봄), 별도 명령 사이 TOCTOU(한 Bash 호출에서 백그라운드 작업 `sleep 5 && cp /tmp/p/* /tmp/empty/ &`를 띄우고 다음 호출에서 `cp -R /tmp/empty/. .` — 판정 시점에는 원본이 비어 있음), `tar -cf`·`7z`·`git apply`/`patch`가 쓰는 파일, PATH 앞의 가짜 `python3`, 난독화한 인라인 코드·스크립트 파일을 거친 쓰기. 게이트 off일 때(Low): `cd "$X"`·`cd -`처럼 위치를 모르는 `cd` 뒤의 게이트 파일 삭제(`cd "$X" && rm phase-*`)와 저장소 루트에서의 압축 해제·`find . -delete`, `$(…)`로 만든 경로(`cp x $(echo .git)/phase-*`), `find … -exec rm -rf .git`처럼 `-exec` 인자로만 나오는 경로는 게이트 파일 보호 판정에서 빠진다. Cursor 훅(Low): 워치독 시간 초과와 정상 응답이 겹치면 JSON이 두 번 출력될 수 있다(Cursor가 어떤 쪽을 읽을지 보장 없음). Claude Code PreToolUse 훅(Bash·PowerShell·Monitor·Write·Edit·MultiEdit·NotebookEdit)도 같은 판정을 쓰며, 훅 오류 시 항상 차단한다(게이트 off여도). 훅은 7초 안에 답하지 못하면 스스로 차단한다(Claude: 종료 코드 2, Cursor: deny; POSIX는 SIGALRM 백업). Claude Code 쪽 남은 위험: MCP 쓰기 도구(`mcp__*`)는 검사하지 않음, 사람이 `/hooks`·`/config`나 직접 편집으로 `disableAllHooks`를 켜면 꺼짐(`install-hooks`가 `.claude/settings*.json`에서 발견하면 경고), `install-hooks` 뒤 새 세션 전까지 미적용, PowerShell 문법은 best-effort. PowerShell `-EncodedCommand`(`-enc`·`-e`·`-ec` 등)는 내용을 판정할 수 없어 게이트 off여도 항상 차단한다.
@@ -716,7 +725,7 @@ K1(질문 라운드)에서는 프론트·백·DB를 묻지 않는다.
 
 1. **구조화 질문 도구 사용 가능** (`AskQuestion` / `AskUserQuestion` 등) → 한글 옵션으로 **클릭 가능한 선택 카드** (한 메시지에 질문 하나)  
 2. **불가** (Grok, Codex, Antigravity 등) → 아래와 같은 **한글 번호 텍스트 메뉴**로 대체  
-3. 선택 전에는 게이트 전진·구현 금지. 선택 후 해당 `gate.sh`만 실행하고 `status`로 짧게 보고  
+3. 승인 지점에서는 선택 전에 게이트 전진·구현 금지. 선택 후 해당 `gate.sh`만 실행하고 `status`로 짧게 보고  
 
 ### 4-2. 메뉴 문구 (한글 · 버튼/번호 공통)
 
@@ -728,42 +737,23 @@ K1(질문 라운드)에서는 프론트·백·DB를 묻지 않는다.
 채팅 안의 한눈 그림 + **지금 볼 곳**(에디터에서 `.cursor/plans/…-design.md` 열기).  
 AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 <실제-경로> 를 연 뒤 어떻게 할까요?`
 
-1. 이 전체 설계를 합의하고, 이제 문서화해 주세요  
-   → `approve-design` 후 문서화  
+1. 이 전체 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요  
+   → `approve-design` → 문서화 → `kickoff phase_plan` → Phase Plan 초안  
 2. 설계 내용을 수정해 주세요 (문서화는 아직 하지 않음)  
 3. 지금은 보류할게요  
 
-**② 킥오프 K3 — docs 문서화 후**
+K3 docs 문서화 뒤에는 메뉴가 없다. 바로 K4로 이어진다.
 
-1. 문서를 확인했습니다. Phase Plan 초안을 작성해 주세요  
-   → `kickoff phase_plan` 후 Phase Plan  
-2. 문서를 수정해 주세요  
-3. 지금은 보류할게요  
+**② 킥오프 K4 — 전체 개발 계획(Draft)을 받은 뒤**
 
-**③ 킥오프 K4 — 전체 개발 계획(Draft)을 받은 뒤**
-
-1. 이 전체 계획을 승인하고, Phase 1의 1단계(코드 없이 이해하기)부터 진행해 주세요  
-   → `approve-plan` 후 Explore (`on`과 묶지 않음)  
+1. 이 전체 계획을 승인하고, Phase 1 상세 계획(Plan)까지 진행해 주세요  
+   → `approve-plan` → Explore → Document → Plan에서 멈춤 (`on`과 묶지 않음)  
 2. 계획 내용을 수정해 주세요 (지금은 승인하지 않음)  
 3. 지금은 보류할게요. 나중에 이어갈게요  
 
-**④ Delivery Explore (코드 없이 이해) 후**
+Explore·Document 뒤에도 메뉴가 없다. PM 설계 검수가 `설계 충분`이면 Plan까지 이어지고, `보완 필요`면 질문 하나를 먼저 한다.
 
-`역할: 시니어 설계` + 한눈 그림이 채팅에 있어야 한다.
-
-1. Explore를 승인하고 Document(문서화)로 진행해 주세요  
-   → `approve-explore` → `advance document`  
-2. Explore 내용을 수정해 주세요  
-3. 지금은 보류할게요  
-
-**⑤ Delivery Document 후**
-
-1. Document를 승인하고 Plan(상세 계획)으로 진행해 주세요  
-   → `approve-document` → `advance plan`  
-2. Document를 수정해 주세요  
-3. 지금은 보류할게요  
-
-**⑥ 이 Phase의 상세 구현 계획(Plan)을 받은 뒤**
+**③ 이 Phase의 상세 구현 계획(Plan)을 받은 뒤**
 
 채팅 안의 **이 Phase 한눈 그림**과 **지금 볼 곳**의 Plan 파일을 에디터에서 연다.  
 `역할: 시니어 기획` (+ UI면 `역할: 시니어 디자인` 시각 스펙)이 있어야 한다.  
@@ -777,7 +767,7 @@ AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디�
 2. 상세 계획을 수정해 주세요 (구현은 아직 하지 않음)  
 3. 지금은 보류할게요  
 
-**⑦ 검증(Verify) 후, 내가 테스트까지 해본 뒤**
+**④ 검증(Verify) 후, 내가 테스트까지 해본 뒤**
 
 채팅에 **보안 점검 시작 → 완료·결과**(`시니어 보안` · Phase diff)가 있어야 한다.  
 **직접 확인 가이드**(실행·확인·기대)대로 직접 해본다.  
@@ -794,19 +784,19 @@ AskQuestion: `Phase N을 직접 플레이해 보신 결과는 어떤가요?`
 
 게이트가 켜져 있으면 `approve-verify`는 step이 `verify`일 때만, `advance review`는 Verify 다음에만 된다. Verify에서 바로 다음 Phase로 갈 수 없다(Review 필수).
 
-**⑧ 리뷰(Review) 후 (Human Verify)**
+**⑤ 리뷰(Review) 후 (Human Verify)**
 
-채팅에 Review 결과(QA → 설계)가 있어야 한다. 마지막 Phase면 **보안 점검**(`시니어 보안` · branch 전체)도 있어야 하고, Verify(⑦)에서 낸 **실행 가이드**·**역할 기여**를 Review 반영본으로 다시 보여 준다.  
+채팅에 Review 결과(QA → 설계)가 있어야 한다. 마지막 Phase면 **보안 점검**(`시니어 보안` · branch 전체)도 있어야 하고, Verify(④)에서 낸 **실행 가이드**·**역할 기여**를 Review 반영본으로 다시 보여 준다.  
 AskQuestion: `Phase N 리뷰 결과를 보고 어떻게 할까요?`
 
-1. 이 Phase는 통과. 다음 Phase로 가고, 지금은 조사(Explore)만 해 주세요  
+1. 이 Phase는 통과. 다음 Phase의 상세 계획(Plan)까지 진행해 주세요  
    (마지막 Phase이면: 이 Phase는 통과. 전체 개발을 마무리해 주세요)  
    → `next-phase`  
 2. 아직 문제 있어요. 같은 Phase에서 고쳐 주세요  
    → `advance implement` (검증 승인·커밋 허용 초기화, 고친 뒤 Verify부터 다시)  
 3. 지금은 보류할게요  
 
-1번은 `next-phase` → **`.cursor/handoff.md`** → **## 새 Chat handoff** (§0-5: Cursor Deeplink / Claude SessionStart / Codex·Antigravity 붙여넣기).  
+1번은 `next-phase` → 같은 채팅에서 다음 Phase의 Plan까지 진행. **`.cursor/handoff.md`**도 갱신되므로 새 Chat으로 옮겨도 된다 (§0-5).  
 `next-phase`는 커밋 잠금을 다시 건다(`allow_commit=false`). 이 Phase 커밋은 `next-phase` **전에** 한다.  
 
 ### 4-3. 메뉴에서 수정할 때 (수정 선택 + 프롬프트)
@@ -853,8 +843,6 @@ Phase 2 Verify에서 로그인이 실패해.
 | 전체 설계 합의 | `./scripts/gate.sh approve-design` |
 | Phase Plan 단계로 | `./scripts/gate.sh kickoff phase_plan` |
 | 전체 Plan 승인 | `./scripts/gate.sh approve-plan` |
-| Explore 승인 | `./scripts/gate.sh approve-explore` |
-| Document 승인 | `./scripts/gate.sh approve-document` |
 | 상세 Plan 승인 | `./scripts/gate.sh approve-plan-body` |
 | 이 Phase에 UI 있음/없음 | `./scripts/gate.sh phase-ui true\|false` |
 | 디자인 스펙 승인 (UI Phase · `phase-ui true` 후) | `./scripts/gate.sh approve-design-spec` |
@@ -872,7 +860,7 @@ Phase 2 Verify에서 로그인이 실패해.
 - Plan 미승인 또는 Implement 전 단계 → `src/` 등 코드 쓰기 차단  
 - `allow_commit: false` → `git commit` 차단. 커밋을 만드는 git 명령(`merge`·`pull`·`cherry-pick`·`revert`·`rebase`·`am` 등)도 함께 차단 (`.githooks/pre-merge-commit`) (커밋을 만들지 않는 `--ff-only`·`--no-commit`·`--abort`는 허용)  
 - `approve-verify` 뒤 → 코드 쓰기 차단. 고치려면 `advance implement` 후 Verify 다시  
-- AI가 `gate.json`을 **직접** 쓰는 것 차단 (`gate.sh` 대행은 사람 선택 후 허용)
+- AI가 `gate.json`을 **직접** 쓰는 것 차단 (`gate.sh` 대행은 허용. 승인 지점은 사람 선택 후)
 
 ---
 
@@ -926,7 +914,7 @@ Verify는 `senior-qa` ∥ `senior-security` **병렬**, 보안 **1회** (보류�
 
 - “로그인/결제 전부 만들어줘”만으로 전 Phase 한 번에 구현 시키기  
 - 질문·전체 설계 합의 없이 바로 Phase Plan  
-- Plan·단계 **선택/승인 없이** 구현·게이트 전진  
+- 승인 지점(설계·전체 계획·상세 Plan·직접 확인·Phase 마무리)을 **선택/승인 없이** 통과  
 - 사용자 테스트 없이 다음 Phase로 넘어가기  
 - AI에게 `gate.json`을 **직접** 고치게 하기  
 - `.env` 실제 값을 채팅에 붙이기  
