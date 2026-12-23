@@ -318,19 +318,19 @@ def _run(root: Path) -> None:
                 "bash -C script.sh", "python3 -m pytest src"):
         assert shell_writes_code(cmd, root) is None, cmd
     for cmd in (
-        'bash -lc "cp /tmp/e scripts/x.py"',
-        "python3 -Ic \"open('scripts/x.py','w')\"",
-        "node --eval=\"fs.writeFileSync('scripts/x.py','')\"",
+        'bash -lc "cp /tmp/e scripts/json.py"',
+        "python3 -Ic \"open('scripts/json.py','w')\"",
+        "node --eval=\"fs.writeFileSync('scripts/json.py','')\"",
         "sed -Ei s/a/b/ .githooks/pre-commit",
-        "sed -ri s/a/b/ scripts/x.py",
+        "sed -ri s/a/b/ scripts/json.py",
         "sed --in-place=.b s/a/b/ .githooks/pre-commit",
         "perl -0pi -e s/a/b/ .githooks/pre-commit",
-        "perl -i.bak -pe s/a/b/ scripts/x.py",
-        "gawk -i inplace '{print}' scripts/x.py",
+        "perl -i.bak -pe s/a/b/ scripts/json.py",
+        "gawk -i inplace '{print}' scripts/json.py",
         "find /tmp/x -exec sed -Ei s/a/b/ {} \\;",
     ):
         assert shell_disables_gate(cmd, root), cmd
-    for cmd in ("sed -n p scripts/x.py", "perl -ne print scripts/x.py",
+    for cmd in ("sed -n p scripts/json.py", "perl -ne print scripts/json.py",
                 "awk '{print}' .githooks/pre-commit", "python3 -m pytest scripts"):
         assert not shell_disables_gate(cmd, root), cmd
     print("PASS shell bypass patterns (gate.json, commit, code write, nested shell flags, "
@@ -508,7 +508,10 @@ def _run(root: Path) -> None:
 
     for rel in ("docs/product.md", "docs/architecture.md", "docs/decisions/001-kickoff-design-first.md"):
         assert should_exclude(ROOT, Path(rel)), rel
-    for rel in ("docs/deployment.md", "docs/testing.md", "docs/ai/agent-workflow.md"):
+    for rel in ("docs/deployment.md", "docs/testing.md", "docs/environment.md", "README.md", ".github",
+                "scripts/_verify_phase_gate.py", "scripts/new_project.py", "scripts/new-project.sh"):
+        assert should_exclude(ROOT, Path(rel)), rel
+    for rel in ("docs/ai/agent-workflow.md", "scripts/install_hooks.py", "scripts/gate.sh"):
         assert not should_exclude(ROOT, Path(rel)), rel
     dest = Path(tempfile.mkdtemp())
     (dest / "docs").mkdir()
@@ -557,6 +560,19 @@ def _run(root: Path) -> None:
     assert p.returncode != 0 and "verify_approved" in p.stderr, p.stderr
     p = gate_cmd("next-phase")
     assert p.returncode != 0 and not can_commit(load_gate(root)), p.stderr
+    # Going back to Plan (or earlier) needs a new Plan approval; approvals only at step=plan.
+    assert gate_cmd("approve-plan-body").returncode != 0
+    for back in ("plan", "document", "explore"):
+        g = load_gate(root)
+        g.update(step="implement", plan_body_approved=True, design_spec_approved=True,
+                 explore_approved=True, document_approved=True)
+        save_gate(g, root)
+        p = gate_cmd("advance", back)
+        g = load_gate(root)
+        assert p.returncode == 0 and "Plan approval cleared" in p.stderr, (back, p.stderr)
+        assert not g["plan_body_approved"] and not g["design_spec_approved"], back
+        assert gate_cmd("advance", "implement").returncode != 0, back
+    assert gate_cmd("advance", "plan").returncode != 0  # explore again -> Document first
     print("PASS Explore/Document auto-advance; K4, Plan and Verify still need approval")
 
     for frm, to, cleared in (
@@ -861,17 +877,21 @@ def _run_mirror_tests(root: Path) -> None:
         "chmod -x scripts/gate.sh",
         "rm scripts/gate.cmd scripts/gate.ps1",
         "python3 -c \"open('scripts/json.py','w').write('x')\"",
-        "touch scripts/README.md",
-        "touch scripts/x.sh",
-        "touch scripts/x.so scripts/x.pyw",
-        "rm scripts/x*",
+        "touch scripts/_README.md",
+        "touch scripts/gate.sh",
+        "touch scripts/json.so scripts/json.pyw",
+        "rm scripts/g*",
         "mkdir scripts/_winapi",
         "mkdir -p scripts/sitecustomize",
         "echo 'import os' > scripts/_winapi/__init__.py",
         "cp /tmp/x scripts/sitecustomize/__init__.py",
-        "python3 -c \"open('scripts/sub/x.py','w').write('x')\"",
+        "python3 -c \"open('scripts/lib/x.py','w').write('x')\"",
     ):
         assert shell_disables_gate(cmd, root), cmd
+    # Python < 3.10 cannot list stdlib names: all of scripts/ stays protected there.
+    own = ("touch scripts/README.md", "mkdir scripts/db", "echo x > scripts/seed.py")
+    for cmd in own:
+        assert shell_disables_gate(cmd, root) != hasattr(sys, "stdlib_module_names"), cmd
     for cmd in ("cat scripts/gate.sh", "ls scripts", "grep -r x scripts"):
         assert not shell_disables_gate(cmd, root), cmd
     print("PASS shell: everything under scripts/ protected (files, dirs, any extension)")
@@ -980,11 +1000,10 @@ def _run_mirror_tests(root: Path) -> None:
         "scripts/gate.sh",
         "scripts/gate.cmd",
         "scripts/gate.ps1",
-        "scripts/README.md",
-        "scripts/sub/x.py",
-        "scripts/x.sh",
-        "scripts/x.so",
-        "scripts/x.pyw",
+        "scripts/json.so",
+        "scripts/json/x.py",
+        "scripts/claude_hook.pyw",
+        "scripts/_x.py",
         "scripts/_winapi/__init__.py",
         "scripts/sitecustomize/__init__.py",
     ]
@@ -994,6 +1013,12 @@ def _run_mirror_tests(root: Path) -> None:
         assert is_gate_infra_path(path, root), path
     for path in ("src/a.py", "docs/x.md", ".githooksX/a", "scriptsX/a.py", "src/scripts/a.py"):
         assert not is_gate_infra_path(path, root), path
+    if hasattr(sys, "stdlib_module_names"):  # Python < 3.10: all of scripts/ stays protected
+        for path in ("scripts/seed.py", "scripts/db/seed.sql", "scripts/deploy-app.sh", "scripts/README.md"):
+            assert not is_gate_infra_path(path, root), path
+        for path in ("scripts/seed.py", "scripts/db/seed.sql", "scripts/deploy-app.sh"):
+            assert is_code_path(path, root), path  # still needs an approved Plan
+    print("PASS project's own files under scripts/ are code, not gate tooling")
     for tool in ("Write", "Delete"):
         for path in infra:
             out = hook("gate_check", {"tool_name": tool, "tool_input": {"path": path}})
@@ -1250,7 +1275,7 @@ def _run_claude_hook_tests(root: Path) -> None:
         bash("cat ~/.claude/settings.json"),
         {"hook_event_name": "PreToolUse", "tool_name": "Read", "tool_input": {"file_path": "src/a.py"}},
     ]
-    allowed_off = [write("src/a.py"), write("scripts/x.py", "Edit"), bash("git stash"),
+    allowed_off = [write("src/a.py"), write("scripts/json.py", "Edit"), bash("git stash"),
                    write(".claude/settings.local.json"), write(str(user_settings))]
 
     save_gate(_enabled_gate(step="explore", allow_commit=False), root)
@@ -1278,7 +1303,7 @@ def _run_claude_hook_tests(root: Path) -> None:
         {"tool_name": "Write", "tool_input": {"path": "src/a.py"}},
         {"tool_name": "Write", "tool_input": {"path": "docs/x.md"}},
         {"tool_name": "Write", "tool_input": {"path": ".cursor/gate.json"}},
-        {"tool_name": "Write", "tool_input": {"path": "scripts/x.py"}},
+        {"tool_name": "Write", "tool_input": {"path": "scripts/json.py"}},
         {"tool_name": "Write", "tool_input": {"path": ".claude/settings.local.json"}},
         {"tool_name": "Write", "tool_input": {"path": ".claude/worktrees/w1/src/a.py"}},
         {"tool_name": "Shell", "tool_input": {"command": "git stash"}},
@@ -1558,8 +1583,11 @@ def _run_dir_write_tests(root: Path) -> None:
         "find scripts -name '*.py' -delete",
         "find scripts -exec cp /tmp/evil {} \\;",
         "find . -name x -delete",
+        "find . -delete -name '*.pyc'",
+        "find . -name '*.pyc' -o -name '*.py' -delete",
+        "find . -name '*.py' -delete",
         "find -L .git -execdir rm {} +",
-        "find docs -fprint scripts/x",
+        "find docs -fprint scripts/json.py",
         # Medium: unknown `$VAR` / `${VAR}` / backticks before a protected suffix
         "D=scripts; echo x > $D/lib/gate_hook.py",
         "echo x > ${D}/lib/gate_hook.py",
@@ -1567,7 +1595,7 @@ def _run_dir_write_tests(root: Path) -> None:
         "echo x > ${D}ts/gate.sh",
         "rm -rf $D",
         # Low: the newest `cd` survives the directory-set overflow
-        over + f"cd {root}/scripts; echo x > newhook.py",
+        over + f"cd {root}/scripts; echo x > json.py",
     )
     for cmd in enabled_denied:
         assert shell_disables_gate(cmd, root), cmd
@@ -1586,6 +1614,8 @@ def _run_dir_write_tests(root: Path) -> None:
         "find scripts -name x",
         "find . -name '*.py'",
         "find build -delete",
+        "find . -name '*.pyc' -delete",
+        "find . -type f -name .DS_Store -print -delete",
         "echo x > $OUT/app.py",
         "rm -rf $TMPDIR/build",
         "echo x > $HOME/notes.md",
@@ -1763,7 +1793,8 @@ def _run_code_prefix_tests(root: Path) -> None:
     ):
         assert is_code_path(path, root), path
     for path in (
-        "cmdx/a.go", "docs/internal/a.md", ".github/ISSUE_TEMPLATE/bug.md",
+        "docs/internal/a.md", ".github/ISSUE_TEMPLATE/bug.md", "docs/demo.html", "notes.txt",
+        "node_modules/x/index.js", ".cursor/plans/x.md", "/tmp/x.py", "$OUT/app.py", ".env.example",
         ".github/dependabot.yml", "iosx/a", "README.md",
     ):
         assert not is_code_path(path, root), path
@@ -1775,6 +1806,12 @@ def _run_code_prefix_tests(root: Path) -> None:
         assert shell_writes_code(cmd, root) == path, cmd
     for cmd in ("cat internal/a.go", "grep -r x ios", "cp pkg/b.go /tmp/b.go"):
         assert shell_writes_code(cmd, root) is None, cmd
+    for path in ("index.html", "main.py", "style.css", "package.json", "Dockerfile", "cmdx/a.go",
+                 "components/B.tsx", "pages/index.md", "api/x.py", "myapp/views.py",
+                 "prisma/schema.prisma", "public/logo.svg", ".claude/worktrees/w1/main.py"):
+        assert is_code_path(path, root), path
+    assert shell_writes_code("echo x > main.py", root) == "main.py"
+    print("PASS code by file name / extension outside the usual folders")
     print("PASS code prefixes (cmd/ internal/ pkg/ ios/ android/ .github/workflows/)")
 
 
@@ -1815,7 +1852,7 @@ def _run_in_place_and_wrapper_tests() -> None:
             "sh -c -- 'rm scripts/claude_hook.py'",
             # L4: GNU long-option abbreviations / inplace include paths
             "sed --in 's/a/b/' src/a.ts",
-            "sed --in-pl=.b 's/a/b/' scripts/x.py",
+            "sed --in-pl=.b 's/a/b/' scripts/json.py",
             "gawk --inc=inplace '{print}' src/a.ts",
             "gawk --include inplace '{print}' src/a.ts",
             "gawk -i /usr/share/awk/inplace.awk '{print}' src/a.ts",
@@ -2022,7 +2059,7 @@ def _run_code_path_normalize_tests() -> None:
             "docs/lnk/x.go", "docs/rel/a.py", str(tmp / "docs" / "lnk" / "x.go"),
             ".claude/worktrees/w1/src/a.py", "docs/deep/../x.go",
         ]
-        not_code = ["docs/a.md", "docs/../docs/a.md", "README.md", "srcx/a.py", "/tmp/src/a.py"]
+        not_code = ["docs/a.md", "docs/../docs/a.md", "README.md", "srcx/a.txt", "/tmp/src/a.py"]
         if sys.platform in ("darwin", "win32"):
             code += ["SRC/a.py", "Cmd/x.go", ".GitHub/Workflows/ci.yml", str(tmp / "SRC" / "a.py")]
         for path in code:
@@ -2069,7 +2106,7 @@ def _run_blanket_tests(root: Path) -> None:
         # High: find -exec / -execdir / -ok running a writer or a shell
         "find /tmp/x -name e.py -exec cp {} scripts/lib/gate_hook.py \\;",
         "find /tmp/x -maxdepth 0 -exec rm -rf .git/hooks \\;",
-        "find /tmp/x -exec sh -c 'cp a scripts/x' \\;",
+        "find /tmp/x -exec sh -c 'cp a scripts/json.py' \\;",
         "find /tmp/x -execdir bash x \\;",
         "find /tmp/x -ok sed -i s/a/b/ {} \\;",
         # High: archive members with absolute or rewritten names
@@ -2129,7 +2166,7 @@ def _run_blanket_tests(root: Path) -> None:
         "cp /tmp/e $(printf scripts)/x.py",
         "echo x > $(echo scripts)/lib/gate_hook.py",
         f"cp -R {payload}/. {empty}/ && cp -R {empty}/. .",
-        "find /tmp/x -exec sh -c 'cp a scripts/x' \\;",
+        "find /tmp/x -exec sh -c 'cp a scripts/json.py' \\;",
         "find /tmp/x -name e.py -exec cp {} scripts/lib/gate_hook.py \\;",
         "tar -xPf a.tar -C build",
         "bsdtar -xf a.tar -s ,x,y, -C build",
@@ -2152,7 +2189,7 @@ def _run_blanket_tests(root: Path) -> None:
         return {"hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": cmd}}
 
     samples_denied = ("cp /tmp/e $(printf scripts)/x.py", "tar -xPf a.tar -C /tmp",
-                      "find /tmp/x -exec sh -c 'cp a scripts/x' \\;",
+                      "find /tmp/x -exec sh -c 'cp a scripts/json.py' \\;",
                       "echo .git | xargs -I D cp -R P/. D")
     save_gate(_enabled_gate(step="implement", plan_body_approved=True), root)
     for cmd in samples_denied:
@@ -2161,7 +2198,7 @@ def _run_blanket_tests(root: Path) -> None:
         assert _claude_allows(claude_hook(bash(cmd), home=home)), cmd
     save_gate(dict(DEFAULT_GATE), root)
     for cmd in ("cp /tmp/e $(printf scripts)/x.py", "tar -xPf a.tar -C build",
-                "find /tmp/x -exec sh -c 'cp a scripts/x' \\;", "parallel cp a ::: b"):
+                "find /tmp/x -exec sh -c 'cp a scripts/json.py' \\;", "parallel cp a ::: b"):
         assert _claude_allows(claude_hook(bash(cmd), home=home)), cmd
     print("PASS claude hook: blanket denials only while enabled; gate off unaffected")
     shutil.rmtree(home, ignore_errors=True)
@@ -2408,13 +2445,14 @@ def _run_new_project_merge_tests() -> None:
         MergeReport,
         apply_project_docs,
         apply_project_gitignore,
+        apply_project_readme,
         apply_project_vscode_settings,
         copy_template,
         should_exclude,
     )
 
     for rel in (".env.production", ".env.staging", "app/.env", "app/.env.test",
-                ".claude/settings.local.json", "scripts/x.pyc", "a/__pycache__/b.py"):
+                ".claude/settings.local.json", "scripts/json.pyc", "a/__pycache__/b.py"):
         assert should_exclude(ROOT, Path(rel)), rel
     for rel in (".env.example", ".env.sample", "app/.env.example", ".claude/settings.json"):
         assert not should_exclude(ROOT, Path(rel)), rel
@@ -2422,7 +2460,6 @@ def _run_new_project_merge_tests() -> None:
     tpl = Path(tempfile.mkdtemp()).resolve()
     files = {
         "AGENTS.md": "template agents\n",
-        "README.md": "template readme\n",
         "same.md": "same\n",
         ".env.production": "SECRET=1\n",
         ".env.staging": "SECRET=2\n",
@@ -2439,15 +2476,19 @@ def _run_new_project_merge_tests() -> None:
     project_ignore = (ROOT / ".gitignore.project").read_text(encoding="utf-8")
     assert ".template-backup-*/" in project_ignore.splitlines()
 
-    # New target: exactly as before (everything copied, .gitignore from .gitignore.project).
+    # New target: everything copied (no empty folders), .gitignore from .gitignore.project.
+    (tpl / "emptydir").mkdir()
     new = Path(tempfile.mkdtemp()).resolve() / "new"
     with redirect_stdout(StringIO()):
         copy_template(tpl, new)
         apply_project_gitignore(ROOT, new)
+        apply_project_readme(ROOT, new)
         apply_project_vscode_settings(ROOT, new)
     for rel in (".env.production", ".env.staging", "app/.env", "app/x.pyc", ".claude/settings.local.json"):
         assert not (new / rel).exists(), rel
-    assert (new / ".env.example").is_file() and (new / "README.md").read_text() == "template readme\n"
+    readme = (new / "README.md").read_text(encoding="utf-8")
+    assert (new / ".env.example").is_file() and readme.startswith("# new\n") and "Template" not in readme
+    assert not (new / "emptydir").exists()
     assert (new / ".gitignore").read_text(encoding="utf-8") == project_ignore
     assert (new / ".vscode" / "settings.json").is_file()
     assert not list(new.glob(".template-backup-*"))
@@ -2468,6 +2509,7 @@ def _run_new_project_merge_tests() -> None:
     with redirect_stdout(StringIO()) as out:
         copy_template(tpl, dest, report)
         apply_project_gitignore(ROOT, dest, report)
+        apply_project_readme(ROOT, dest, report)
         apply_project_vscode_settings(ROOT, dest, report)
         report.print_summary()
     lines = (dest / ".gitignore").read_text(encoding="utf-8").splitlines()
@@ -2478,23 +2520,53 @@ def _run_new_project_merge_tests() -> None:
     assert lines.count("node_modules/") == 1
     assert (dest / "README.md").read_text(encoding="utf-8") == "my readme\n"
     assert (dest / ".vscode" / "settings.json").read_text(encoding="utf-8") == '{"mine": 1}'
-    assert (dest / "AGENTS.md").read_text(encoding="utf-8") == "template agents\n"
+    agents = (dest / "AGENTS.md").read_text(encoding="utf-8")
+    assert agents.startswith("my agents\n") and agents.count("template agents") == 1, agents
     assert (dest / ".claude" / "settings.json").read_text(encoding="utf-8") == user_settings
     backups = list(dest.glob(".template-backup-*"))
     assert len(backups) == 1, backups
     assert (backups[0] / "AGENTS.md").read_text(encoding="utf-8") == "my agents\n"
     assert (backups[0] / ".claude" / "settings.json").read_text(encoding="utf-8") == user_settings
     assert not (backups[0] / "same.md").exists() and not (backups[0] / "README.md").exists()
-    assert report.backed_up == ["AGENTS.md"] and report.merged == [".claude/settings.json"], report.backed_up
+    assert report.backed_up == [] and report.rules_merged == ["AGENTS.md"] and report.merged == [".claude/settings.json"], report.backed_up
     assert sorted(report.skipped) == [".vscode/settings.json", "README.md"], report.skipped
     summary = out.getvalue()
-    assert "백업 후 덮어씀: 1" in summary and str(backups[0]) in summary
+    assert "백업 후 덮어씀: 0" in summary and "템플릿 규칙은 뒤에 추가): 1" in summary and str(backups[0]) in summary
     # Second merge appends nothing.
     again = MergeReport(dest)
     with redirect_stdout(StringIO()):
         apply_project_gitignore(ROOT, dest, again)
     assert again.appended == []
-    print("PASS new_project existing folder: .gitignore merged, README/.vscode kept, AGENTS.md backed up")
+    # A newer template replaces only its own block; `!x` is re-added after a new pattern.
+    (tpl / "AGENTS.md").write_text("template v2\n", encoding="utf-8")
+    with redirect_stdout(StringIO()):
+        copy_template(tpl, dest, MergeReport(dest))
+    agents = (dest / "AGENTS.md").read_text(encoding="utf-8")
+    assert agents.startswith("my agents\n") and "template v2" in agents and "template agents" not in agents
+    for extra in list(dest.glob(".template-backup-*")):
+        if extra != backups[0]:
+            shutil.rmtree(extra)
+    # A project made by an older template: its old rules are replaced, not doubled.
+    was = Path(tempfile.mkdtemp()).resolve()
+    (tpl / "AGENTS.md").write_text("# Rules\n\nintro\nnew rule\n", encoding="utf-8")
+    (was / "AGENTS.md").write_text("# Rules\n\nintro\nold rule\n", encoding="utf-8")
+    with redirect_stdout(StringIO()):
+        was_report = MergeReport(was)
+        copy_template(tpl, was, was_report)
+    assert (was / "AGENTS.md").read_text(encoding="utf-8") == "# Rules\n\nintro\nnew rule\n"
+    assert "AGENTS.md" in was_report.backed_up and list(was.glob(".template-backup-*/AGENTS.md"))
+    shutil.rmtree(was, ignore_errors=True)
+    (tpl / "AGENTS.md").write_text("template v2\n", encoding="utf-8")
+    neg = Path(tempfile.mkdtemp()).resolve()
+    (neg / ".gitignore").write_text("!.env.example\n", encoding="utf-8")
+    with redirect_stdout(StringIO()):
+        apply_project_gitignore(ROOT, neg, MergeReport(neg))
+    subprocess.run(["git", "init", "-q", str(neg)], check=True)
+    ignored = lambda name: subprocess.run(  # noqa: E731
+        ["git", "-C", str(neg), "check-ignore", "-q", name]).returncode == 0
+    assert ignored(".env.production") and ignored("scripts/codex_hook.py") and not ignored(".env.example")
+    shutil.rmtree(neg, ignore_errors=True)
+    print("PASS new_project existing folder: .gitignore/AGENTS.md merged, README/.vscode kept, backup made")
 
     # Q2: re-run once install-hooks merged our hooks -> no new backup folder.
     our = json.loads((ROOT / ".claude" / "settings.json").read_text(encoding="utf-8"))
@@ -2595,6 +2667,7 @@ def _run_new_project_merge_tests() -> None:
     assert hooks["Stop"] == [{"hooks": [{"type": "command", "command": "echo hi"}]}]
     assert "claude_hook.py" in json.dumps(hooks["PreToolUse"])
     assert (e2e / "README.md").read_text(encoding="utf-8") == "my readme\n"
+    assert not (e2e / ".github").exists() and not (e2e / "scripts" / "_verify_phase_gate.py").exists()
     assert not (e2e / ".env.local").exists() and (e2e / ".env.example").is_file()
     # Another hook manager in the target: copy done, install stops, new_project exits 1.
     husky = Path(tempfile.mkdtemp()).resolve()
@@ -2652,7 +2725,8 @@ def _run_new_project_merge_tests() -> None:
         apply_project_gitignore(ROOT, hard, rep_h)
     assert shared.read_text(encoding="utf-8") == "outside\n"
     assert shared_ignore.read_text(encoding="utf-8") == "outside-ignore\n"
-    assert (hard / "AGENTS.md").read_text(encoding="utf-8") == "template agents\n"
+    hard_agents = (hard / "AGENTS.md").read_text(encoding="utf-8")
+    assert hard_agents.startswith("outside\n") and "template v2" in hard_agents
     assert (hard / ".gitignore").read_text(encoding="utf-8").startswith("outside-ignore\n")
     assert ".template-backup-*/" in (hard / ".gitignore").read_text(encoding="utf-8")
     assert (rep_h.backup_root / "AGENTS.md").read_text(encoding="utf-8") == "outside\n"
@@ -2768,6 +2842,35 @@ def _run_codex_antigravity_hook_tests(root: Path) -> None:
     )
     data = json.loads(p.stdout)
     assert p.returncode == 0 and data.get("decision") == "deny", (p.returncode, p.stdout, p.stderr)
+    # The configured commands work from a subfolder; Antigravity denies when it cannot start.
+    from install_hooks import (  # noqa: PLC0415
+        _antigravity_commands, _antigravity_hook_block, _codex_hook_entries,
+        is_our_antigravity_hook, is_our_codex_hook)
+
+    codex_cmd = _codex_hook_entries()["PreToolUse"][0]["hooks"][0]
+    anti_cmd = _antigravity_hook_block()["PreToolUse"][0]["hooks"][0]
+    assert is_our_codex_hook(codex_cmd)
+    assert is_our_codex_hook({"command": "python3 -I scripts/codex_hook.py"})  # older form
+    if os.name != "nt":
+        assert is_our_antigravity_hook(anti_cmd)
+
+        def run_cmd(cmd: str, payload: dict, cwd: Path) -> subprocess.CompletedProcess:
+            return subprocess.run(["sh", "-c", cmd], input=json.dumps(payload), text=True,
+                                  capture_output=True, cwd=str(cwd))
+
+        read = {"tool_name": "Bash", "tool_input": {"command": "git status"}}
+        p = run_cmd(codex_cmd["command"], read, root / "docs")
+        assert p.returncode == 0 and not p.stdout.strip(), (p.stdout, p.stderr)
+        write = {"toolCall": {"name": "write_file", "args": {"Path": "main.py", "Content": "x"}}}
+        p = run_cmd(anti_cmd["command"], write, root / "docs")
+        assert json.loads(p.stdout)["decision"] == "deny" and "code write" in p.stdout, p.stdout
+        away = Path(tempfile.mkdtemp())
+        p = run_cmd(anti_cmd["command"], write, away)
+        assert p.returncode == 0 and json.loads(p.stdout)["decision"] == "deny", (p.stdout, p.stderr)
+        shutil.rmtree(away, ignore_errors=True)
+    session, gate = _antigravity_commands(True, Path("C:/p"), "python")  # cmd.exe: no sh syntax
+    assert "$(" not in session + gate and gate.startswith("python -I") and "|| echo {" in gate
+    assert all(is_our_antigravity_hook({"command": c}) for c in (session, gate))  # re-install: no duplicates
     print("PASS Codex apply_patch + Antigravity write_file gate hooks")
 
 

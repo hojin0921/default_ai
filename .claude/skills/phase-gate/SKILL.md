@@ -52,8 +52,13 @@ or implement until the human picks an option in **this** turn.
 Everything else advances **without asking**. The orchestrator runs these itself once the step
 is really done: `kickoff phase_plan` (after K3), `advance document`, `advance plan`,
 `phase-ui true|false`, `advance verify`, `handoff`. Never run an `approve-*`,
-`advance implement` (first time in a Phase), `advance review`, `allow-commit`, `next-phase`,
-`on` or `off` without the human's choice.
+`advance implement` (first time in a Phase), `advance review`, `allow-commit`, `next-phase`
+or `off` without the human's choice.
+
+`on` at the end of kickoff K1, when the size is Large and the gate is off: run it without asking
+(it only locks). If a gate is already enabled with work in progress, ask first: `on` resets it.
+Going back with `advance explore|document|plan` clears the Plan approvals; ask for them again.
+`approve-plan-body` / `approve-design-spec` work only at step `plan`.
 
 ### How to present the choice
 
@@ -149,7 +154,7 @@ AskQuestion prompt: `Phase N 리뷰 결과를 보고 어떻게 할까요?`
    - Host-specific line (pick one):
      - **Cursor:** Deeplink from handoff (click → new Chat, confirm send). `sessionStart` hook injects summary.
      - **Claude Code:** New session or `/clear` → `SessionStart` hook (`.claude/settings.json`) injects summary; or paste Start prompt.
-     - **Codex / Antigravity:** New Agent chat → paste Start prompt; agent reads handoff per `AGENTS.md` on first turn if no hook.
+     - **Codex / Antigravity:** New Agent chat → `SessionStart` hook (`.codex/hooks.json`, `.agents/hooks.json`) injects summary; if it did not run (Codex: trust it in `/hooks`), paste Start prompt.
    - 새 Chat은 토큰 절약용 **권장**일 뿐 멈춤 지점이 아니다. 선택이 없으면 이 채팅에서 계속한다.
 1. (마지막 Phase이면) 이 Phase는 통과. 전체 개발을 마무리해 주세요  
    → do **not** run `next-phase`. Keep **실행 가이드** and **역할 기여** in the reply (or repeat them).  

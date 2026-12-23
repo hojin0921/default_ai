@@ -6,8 +6,9 @@
 
 # Secrets and local env
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+!.env.sample
 
 # Backups made by new_project.py when merging into an existing folder (local only)
 .template-backup-*/
@@ -35,6 +36,8 @@ scripts/_phase_gate_check.py
 scripts/_verify_phase_gate.py
 scripts/claude_hook.py
 scripts/cursor_hook.py
+scripts/codex_hook.py
+scripts/antigravity_hook.py
 scripts/handoff_session_context.py
 scripts/install-hooks.sh
 scripts/install-hooks.cmd

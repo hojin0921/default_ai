@@ -7,7 +7,7 @@ alwaysApply: true
 
 역할: AI = 작업 크기에 맞는 단계 초안. Small은 Implement→Verify, Medium은 짧은 Explore/Plan 후 구현, Large만 Explore→Document→Plan→Implement→Verify→Review.
 사람 = 목표·중요 결정·필수 승인 지점(K2 설계·K4 전체 계획·Phase 상세 Plan·직접 확인·Phase 마무리)·사용자 테스트·최종 판단. 나머지 단계는 승인 없이 이어서 진행한다 (`delivery-phase` § 사람 승인 지점). 사람 결정을 대신하지 않는다.
-기본값: 버그 수정·작은 변경은 **Small**, 기능 하나는 **Medium**. 새 제품·필수 기능 설명·여러 Phase만 **Large**. 애매하면 한 단계 위. 속도를 위해 품질(Quality bar·테스트·직접 확인)을 낮추지 않는다.
+기본값: 버그 수정·작은 변경은 **Small**, 기능 하나는 **Medium**. 새 제품은 킥오프 K1 끝에 정한다(작으면 **간이 킥오프** = Medium, 아니면 **Large**). 애매하면 한 단계 위. 속도를 위해 품질(Quality bar·테스트·직접 확인)을 낮추지 않는다.
 
 ## Phase 0 (조건부 · bootstrap)
 
@@ -18,23 +18,25 @@ Phase 0 ≠ Delivery Phase. 제품 개발 Phase는 1부터.
 
 ## Task Size
 
+작업의 첫 응답에 `크기: Small | Medium | Large — <이유 한 줄>`을 쓴다 (Small도).
 크기별 단계·에이전트·보안 횟수·승인의 기준은 `delivery-phase` Skill § Task size (원문). 요약:
 
 - **Small**: Implement → Verify. spawn 없음, `senior-dev`/`senior-qa` Quality bar는 유지, 보안은 민감 변경일 때만 1회, 승인 1회 (긴 Plan 금지)
-- **Medium**: Explore → 짧은 Plan → Implement → Verify. architect → dev → qa ∥ security(1회), PM 검수·Review 없음, 승인 2회
+- **Medium**: Explore → 짧은 Plan → Implement → Verify. architect → dev → qa ∥ security(1회), PM 검수·Review 없음, 승인 2회. 화면 1–2개·한 Phase·서버/로그인/스키마/외부 연동 없는 새 제품도 여기(**간이 킥오프**: K1 질문 → 설계+Plan 한 파일 승인)
 - **Large / 프로젝트 킥오프**:
   1) 킥오프 K1 질문 → K2 전체 설계 **사람 합의** → K3 docs → K4 Phase Plan Draft → **사람 승인** (K1→K2, K3→K4는 자동)
   2) 각 Delivery Phase는 아래 **6단계**를 순서대로 (특히 Phase 1 필수)
   3) Phase Human Verify 후에만 다음 Phase
 
 Large·킥오프는 승인 없이 구현하지 않는다.
-“어떤 프로젝트/필수 기능” 설명 요청은 Large로 보고 한 번에 전부 구현하지 않는다.
+“어떤 프로젝트/필수 기능” 설명 요청은 킥오프로 보고 한 번에 전부 구현하지 않는다.
 
 ## 프로젝트 킥오프
 
 사용자가 프로젝트·필수 기능을 설명하면:
 
 1. K1 질문 라운드 (Phase Plan·docs 본문·코드 금지). 첫 응답에 `guide.md` §3-0 시작 가이드. 첫 프롬프트가 §3-0을 구체적으로 채웠으면 그 항목은 건너뛰고, **빈·흐린 칸만 질문 하나씩**. 흐린 답은 같은 주제 후속. 이해 요약에 한눈 그림.
+   K1 끝에 크기 확정. 작으면 `project-kickoff` § 간이 킥오프로 가고 아래 2–5는 하지 않는다. Large면 꺼진 gate를 Agent가 `on` 한 뒤 2로.
 2. K2 전체 설계 초안 (`.cursor/plans/<name>-design.md`) → 사람 합의
 3. K3 합의 내용을 `docs/`에 기록
 4. K4 Phase Plan Draft (`.cursor/plans/`, `_template.md`) → 승인 전 구현 금지
