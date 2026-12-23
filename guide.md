@@ -60,7 +60,7 @@ flowchart TB
 | **작은 새 제품 (간이 킥오프)** | K1 질문 → 설계+Plan 한 파일 승인 → Implement → Verify (Medium과 같은 에이전트·보안, 승인 2회) |
 | **Small** | Implement → Verify (에이전트 없음, 민감 변경일 때만 보안 1회, 승인 1회) |
 
-크기 기준·세부는 `delivery-phase` Skill § Task size. **기본은 Small/Medium.** 이미 있는 동작을 바로잡으면 Small, 없던 기능을 추가하면 파일 하나여도 Medium(AI가 짧은 계획을 먼저 보여 주고 승인을 기다립니다. 급하면 `묻지 말고 바로 해줘`라고 하면 됩니다). 새 제품은 K1 질문 뒤에 정한다: 화면 1–2개·한 Phase·서버/로그인/스키마/외부 연동 없음이면 간이 킥오프, 아니면 Large. AI가 첫 응답(새 제품은 K1 끝)에 `크기:`를 알리니 다르면 말하면 됩니다. 애매하면 한 단계 위. 속도를 위해 Quality bar·테스트·직접 확인을 낮추지 않습니다. 작업 중 크기가 커지면 AI가 멈추고 올릴지 묻습니다.
+크기 기준·세부는 `delivery-phase` Skill § Task size. **기본은 Small/Medium.** 이미 있는 동작을 바로잡으면 Small, 없던 기능을 추가하면 파일 하나여도 Medium(AI가 짧은 계획을 먼저 보여 주고 승인을 기다립니다. 급하면 `묻지 말고 바로 해줘`라고 하면 됩니다). 앱 코드가 아직 없는 저장소에서 만들어 달라는 요청은 작아도 새 제품이고, K1 질문 뒤에 정한다: 화면 1–2개·한 Phase·서버/로그인/스키마/외부 연동 없음이면 간이 킥오프, 아니면 Large. AI가 첫 응답(새 제품은 K1 끝)에 `크기:`를 알리니 다르면 말하면 됩니다. 애매하면 한 단계 위. 속도를 위해 Quality bar·테스트·직접 확인을 낮추지 않습니다. 작업 중 크기가 커지면 AI가 멈추고 올릴지 묻습니다.
 
 ---
 
@@ -329,7 +329,7 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 - **`.vscode/settings.json.project` → `.vscode/settings.json`** 로 교체 (Cursor 왼쪽 탐색기에서 AI 파일 숨김). 적용 후 **창 새로고침** (`Cmd+Shift+P` → `Developer: Reload Window`)  
 - **`README.md`·`docs/`** 는 빈 양식(`.project-skeleton/`)으로 시작. 킥오프·구현 때 채운다  
 - `git init` → 훅 설치 → gate status 까지 자동 실행  
-- **이미 파일이 있는 폴더**면 병합: `.gitignore`는 없는 줄만 추가, `AGENTS.md`·`CLAUDE.md`는 기존 규칙을 위에 두고 템플릿 규칙을 표시 구역(`ai-template:start`~`end`)으로 뒤에 추가(다시 실행하면 그 구역만 갱신), `README.md`·`.vscode/settings.json`·`.env.example`·`.cursorignore`는 유지, `.claude/settings.json`·`.cursor/hooks.json`은 백업 후 유지(install-hooks가 우리 훅만 병합), 나머지 겹치는 파일은 `.template-backup-<시각>/`에 백업 후 덮어씀. 심볼릭 링크·폴더 밖 경로·같은 이름 폴더는 건드리지 않고 목록을 출력하며, git init·install-hooks·gate status 없이 종료 코드 1  
+- **이미 파일이 있는 폴더**면 병합: `.gitignore`는 없는 줄만 추가, `AGENTS.md`·`CLAUDE.md`는 기존 규칙을 위에 두고 템플릿 규칙을 표시 구역(`ai-template:start`~`end`)으로 뒤에 추가(다시 실행하면 그 구역만 갱신), `README.md`·`.vscode/settings.json`·`.env.example`·`.cursorignore`는 유지, `.claude/settings.json`·`.cursor/hooks.json`은 백업 후 유지(install-hooks가 우리 훅만 병합), 나머지 겹치는 파일은 `.template-backup-<시각>/`에 백업 후 덮어씀. 예전 템플릿으로 만든 프로젝트면 `AGENTS.md`·`CLAUDE.md`에 직접 추가한 줄을 찾아 위쪽에 옮기고(템플릿 git 이력이 없으면 경고만), 제품에서 실행할 수 없는 템플릿용 `.github/workflows/verify.yml`은 백업 후 제거(직접 고친 파일은 두고 경고). 심볼릭 링크·폴더 밖 경로·같은 이름 폴더는 건드리지 않고 목록을 출력하며, git init·install-hooks·gate status 없이 종료 코드 1  
 - Python은 `python3` → `python` 순으로 찾는다 (Windows `.cmd`/`.ps1`은 `py -3` 우선)  
 
 <!-- template-only:end -->
@@ -688,6 +688,7 @@ K1(질문 라운드)에서는 프론트·백·DB를 묻지 않는다.
 - **제안해**를 고르면 AI가 **그 목록 안**에서 하나를 추천하고, 같은 주제로 다시 확인한다.  
 - 고른 값은 설계 파일 `Stack`과 `docs/architecture.md`에 적힌 뒤 구현한다.  
 - AI가 설계와 무관한 스택을 **사람 선택 없이** 정하면 실패.  
+- **묻지 않는 경우:** 이미 앱 코드가 있으면 그 스택을 그대로 쓴다. `네 제안대로 해줘`처럼 맡기면 AI가 정해 한 줄로 알리고 진행한다.  
 - Small·Medium에서도 **새 앱 코드를 처음 넣을 때** Stack이 비어 있으면 같은 순서로 고른다 (§5).
 
 ### 3-7. 실행 가이드 (개발이 끝난 뒤)
@@ -809,7 +810,7 @@ AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디�
 채팅에 **보안 점검 시작 → 완료·결과**(`시니어 보안` · Phase diff)가 있어야 한다.  
 **직접 확인 가이드**(실행·확인·기대)대로 직접 해본다.  
 마지막 Phase면 그 위에 **실행 가이드**(준비·실행·접속)와 **역할 기여**(누가 무엇을·어디에 쓰이는지)가 있어야 한다(`시니어 QA`가 Verify에서 작성).  
-AskQuestion: `Phase N을 직접 플레이해 보신 결과는 어떤가요?`  
+AskQuestion: `Phase <번호>을 직접 플레이해 보신 결과는 어떤가요?` (Small/Medium은 Phase가 없으므로 `직접 써 보신 결과는 어떤가요?`)  
 (화면이 없는 Phase는 `직접 확인해 보신 결과는 어떤가요?`)
 
 채팅 메뉴에는 **커밋 항목이 없다.** `git commit`은 내가 직접 한다.

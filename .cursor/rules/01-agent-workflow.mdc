@@ -7,7 +7,7 @@ alwaysApply: true
 
 역할: AI = 작업 크기에 맞는 단계 초안. Small은 Implement→Verify, Medium은 짧은 Explore/Plan 후 구현, Large만 Explore→Document→Plan→Implement→Verify→Review.
 사람 = 목표·중요 결정·필수 승인 지점(K2 설계·K4 전체 계획·Phase 상세 Plan·직접 확인·Phase 마무리)·사용자 테스트·최종 판단. 나머지 단계는 승인 없이 이어서 진행한다 (`delivery-phase` § 사람 승인 지점). 사람 결정을 대신하지 않는다.
-기본값: 이미 있는 동작을 바로잡으면 **Small**, 없던 기능을 추가하면 파일 하나여도 **Medium**(계획을 보여 주고 승인받기 전에는 코드 금지). 새 제품은 킥오프 K1 끝에 정한다(작으면 **간이 킥오프** = Medium, 아니면 **Large**). 애매하면 한 단계 위. 속도를 위해 품질(Quality bar·테스트·직접 확인)을 낮추지 않는다.
+기본값: 이미 있는 동작을 바로잡으면 **Small**, 없던 기능을 추가하면 파일 하나여도 **Medium**(계획을 보여 주고 승인받기 전에는 코드 금지). 앱 코드가 아직 없는 저장소에서 앱·웹페이지·도구를 만들어 달라면 작아도 기능 추가가 아니라 **새 제품**이다: `project-kickoff` K1부터 하고 K1 끝에 정한다(작으면 **간이 킥오프** = Medium, 아니면 **Large**). 애매하면 한 단계 위. 속도를 위해 품질(Quality bar·테스트·직접 확인)을 낮추지 않는다.
 
 ## Phase 0 (조건부 · bootstrap)
 

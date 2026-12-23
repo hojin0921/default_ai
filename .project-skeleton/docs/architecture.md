@@ -8,7 +8,7 @@
 
 ## Stack
 
-<!-- 구현 직전 사람이 고른다 (delivery-phase Stack pick). 그 전에는 미정. 해당 없으면 없음. -->
+<!-- 구현 직전 사람이 고른다 (delivery-phase Stack pick). 그 전에는 미정. 해당 없으면 없음. 이미 앱 코드가 있으면 묻지 않고 그 스택을 적는다. -->
 
 - Frontend: 미정
 - Backend: 미정

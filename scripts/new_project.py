@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import difflib
 import filecmp
 import json
 import os
@@ -103,6 +104,11 @@ MERGED_BY_INSTALL = frozenset(
     {".claude/settings.json", ".cursor/hooks.json", ".codex/hooks.json", ".agents/hooks.json"}
 )
 BACKUP_PREFIX = ".template-backup-"
+CARRIED_TITLE = "# 이 프로젝트에서 추가한 규칙"
+# The template's own CI. Older new-project versions copied it into products, where the
+# script it runs is git-ignored, so every push fails.
+TEMPLATE_WORKFLOW = ".github/workflows/verify.yml"
+TEMPLATE_CHECK = "scripts/_verify_phase_gate.py"
 SYMLINK_REASON = "심볼릭 링크 — 건드리지 않음"
 
 
@@ -211,6 +217,9 @@ class MergeReport:
         self.merged: list[str] = []
         self.rules_merged: list[str] = []
         self.refused: list[str] = []
+        self.carried: list[str] = []
+        self.removed: list[str] = []
+        self.warnings: list[str] = []
 
     def backup(self, rel: str) -> None:
         if not self._backup_ready:
@@ -236,15 +245,21 @@ class MergeReport:
             ("백업 후 덮어씀", self.backed_up),
             ("백업 후 유지 (install-hooks 가 훅 병합)", self.merged),
             ("백업 후 병합 (기존 규칙 유지, 템플릿 규칙은 뒤에 추가)", self.rules_merged),
+            ("백업 후 갱신 (직접 추가한 규칙은 파일 위쪽으로 옮김)", self.carried),
+            ("백업 후 제거 (템플릿 전용 CI — 제품에서는 항상 실패)", self.removed),
         ):
             print(f"  {label}: {len(items)}")
             for rel in items:
                 note = " (git 추적 중 — 커밋에 포함될 수 있음)" if (
-                    items in (self.backed_up, self.rules_merged) and _git_tracked(self.dest, rel)) else ""
+                    any(items is x for x in (self.backed_up, self.rules_merged, self.carried)) and _git_tracked(self.dest, rel)) else ""
                 print(f"    - {rel}{note}")
         print(f"  건너뜀 (심볼릭 링크·종류 충돌, 건드리지 않음): {len(self.refused)}")
         for item in self.refused:
             print(f"    ! {item}")
+        if self.warnings:
+            print(f"  직접 확인 필요: {len(self.warnings)}")
+            for item in self.warnings:
+                print(f"    ! {item}")
         if self._backup_ready:
             print(f"  백업 위치: {self.backup_root}")
 
@@ -254,6 +269,70 @@ def is_template_rules(target: Path, src: Path) -> bool:
     current = target.read_text(encoding="utf-8", errors="replace")
     head = src.read_text(encoding="utf-8").splitlines()[:3]
     return RULES_START not in current and len(head) == 3 and current.splitlines()[:3] == head
+
+
+def template_versions(template_root: Path, rel: str) -> "list[str]":
+    """Every committed version of the template's `rel`; [] when its git history is missing."""
+    if not (template_root / ".git").exists():
+        return []
+
+    def git(*args: str) -> "bytes | None":
+        try:
+            proc = subprocess.run(
+                ["git", "-c", "core.fsmonitor=false", "-C", str(template_root), *args],
+                capture_output=True, check=False,
+            )
+        except OSError:
+            return None
+        return proc.stdout if proc.returncode == 0 else None
+
+    # A shallow clone lacks old versions: old template lines would look like the user's.
+    if (git("rev-parse", "--is-shallow-repository") or b"").strip() != b"false":
+        return []
+    commits = (git("log", "--all", "--format=%H", "--", rel) or b"").decode().split()
+    blobs = (git("show", f"{commit}:{rel}") for commit in commits)
+    return list(dict.fromkeys(
+        b.decode("utf-8", "replace").replace("\r\n", "\n") for b in blobs if b is not None
+    ))
+
+
+def user_additions(current: str, versions: "list[str]") -> str:
+    """Lines the user added to or changed in their copy of the closest template version."""
+    mine = current.splitlines()
+    diffs = [difflib.SequenceMatcher(None, v.splitlines(), mine, autojunk=False) for v in versions]
+    best = max(diffs, key=lambda d: d.ratio())
+    blocks = [
+        "\n".join(mine[j1:j2]).strip("\n")
+        for tag, _, _, j1, j2 in best.get_opcodes()
+        if tag in ("insert", "replace")
+    ]
+    return "\n\n".join(b for b in blocks if b.strip())
+
+
+def remove_template_workflow(template_root: Path, dest: Path, report: MergeReport) -> None:
+    """Drop the template's CI file that an older new-project left in a product repo."""
+    target = dest / TEMPLATE_WORKFLOW
+    if unsafe_reason(dest, target) or not target.is_file():
+        return
+    if _git_tracked(dest, TEMPLATE_CHECK):  # the check is committed there: CI can run it
+        return
+    text = target.read_text(encoding="utf-8", errors="replace")
+    known = template_versions(template_root, TEMPLATE_WORKFLOW)
+    if (template_root / TEMPLATE_WORKFLOW).is_file():
+        known.append((template_root / TEMPLATE_WORKFLOW).read_text(encoding="utf-8"))
+    if text in known:
+        report.backup(TEMPLATE_WORKFLOW)
+        target.unlink()
+        for folder in (target.parent, target.parent.parent):
+            if any(folder.iterdir()):
+                break
+            folder.rmdir()
+        report.removed.append(f"{TEMPLATE_WORKFLOW} (이미 커밋했다면 삭제도 커밋해야 CI 실패가 멈춤)")
+    elif TEMPLATE_CHECK in text:
+        report.warnings.append(
+            f"{TEMPLATE_WORKFLOW}: 제품 저장소에 없는 {TEMPLATE_CHECK} 를 실행해 CI가 실패합니다. "
+            "직접 고친 파일이라 두었으니 그 단계를 지우세요."
+        )
 
 
 def merge_rules(current: str, template: str) -> str:
@@ -418,12 +497,26 @@ def copy_template(template_root: Path, dest: Path, report: "MergeReport | None" 
                 return
             if filecmp.cmp(src, target, shallow=False):
                 return
-            # An older copy of the template's own rules is replaced whole, like any other file.
-            if rel in RULES_FILES and not is_template_rules(target, src):
-                # surrogateescape: non-UTF-8 bytes in the user's file round-trip unchanged.
-                enc = {"encoding": "utf-8", "errors": "surrogateescape"}
+            # An older copy of the template's own rules is replaced whole, like any other file,
+            # except for the lines the user added to it: those move above the template block.
+            old_copy = rel in RULES_FILES and is_template_rules(target, src)
+            # surrogateescape: non-UTF-8 bytes in the user's file round-trip unchanged.
+            enc = {"encoding": "utf-8", "errors": "surrogateescape"}
+            added = ""
+            if old_copy:
+                versions = template_versions(template_root, rel)
+                if versions:
+                    versions.append(src.read_text(encoding="utf-8"))
+                    added = user_additions(target.read_text(**enc), versions)
+                else:
+                    report.warnings.append(
+                        f"{rel}: 새 규칙으로 덮어썼습니다. 템플릿의 git 이력이 없어 직접 추가한 규칙이 "
+                        "있었는지 알 수 없으니, 있었다면 백업에서 옮기세요."
+                    )
+            if rel in RULES_FILES and (added or not old_copy):
                 current = target.read_text(**enc)
-                text = merge_rules(current, src.read_text(encoding="utf-8"))
+                mine = f"{CARRIED_TITLE}\n\n{added}\n" if added else current
+                text = merge_rules(mine, src.read_text(encoding="utf-8"))
                 if text != current:
                     report.backup(rel)
 
@@ -432,7 +525,7 @@ def copy_template(template_root: Path, dest: Path, report: "MergeReport | None" 
                         shutil.copymode(target, tmp)
 
                     replace_file(target, fill)
-                    report.rules_merged.append(rel)
+                    (report.carried if added else report.rules_merged).append(rel)
                 return
             report.backup(rel)
             report.backed_up.append(rel)
@@ -544,6 +637,7 @@ def main(argv: list[str]) -> int:
     if git_reason:
         refuse(report, ".git", git_reason)
     if report is not None:
+        remove_template_workflow(ROOT, dest, report)
         report.print_summary()
 
     refused = list(report.refused) if report is not None else []
