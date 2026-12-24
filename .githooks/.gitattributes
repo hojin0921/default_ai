@@ -1,0 +1,2 @@
+# sh cannot run these with CRLF (Windows core.autocrlf)
+* text eol=lf

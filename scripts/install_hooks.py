@@ -11,12 +11,20 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from lib.phase_gate import gate_path, load_gate, mirror_path, save_gate  # noqa: E402
+from lib.phase_gate import (  # noqa: E402
+    GIT_HOOK_MARK,
+    commit_hook_problem,
+    gate_path,
+    load_gate,
+    mirror_path,
+    save_gate,
+)
 from lib.python_exec import python_command_string  # noqa: E402
 from lib.safe_path import escape_reason  # noqa: E402
 
@@ -447,6 +455,114 @@ def _same_path(a: Path, b: Path) -> bool:
         return a.resolve() == b.resolve()
 
 
+# Lives in the git folder, so switching to a branch without the gate files (or with other
+# versions of them) cannot take it away. It reads the gate state itself, then runs the
+# repo's own check when that is there. Keep the state rule equal to phase_gate.can_commit.
+GIT_HOOK = f"""#!/bin/sh
+{GIT_HOOK_MARK}: written by scripts/install_hooks.py, do not edit
+name=$(basename "$0")
+root=$(git rev-parse --show-toplevel) || exit 1
+state="$(git rev-parse --git-common-dir)/phase-gate.json" || exit 1
+is() {{ grep -Eq "^ *\\"$1\\" *: *$2 *,?[[:space:]]*$" "$state"; }}
+if [ -e "$state" ] && ! is enabled false; then
+  if ! {{ is enabled true && is allow_commit true && is verify_approved true; }}; then
+    echo "phase-gate: commit blocked (the gate is on)." >&2
+    if [ -f "$root/scripts/gate.sh" ]; then
+      echo "  After Review and the human check: ./scripts/gate.sh approve-verify, then allow-commit." >&2
+      echo "  Small work: ./scripts/gate.sh off" >&2
+    else
+      echo "  This branch has no gate files: switch back to the branch you were working on." >&2
+    fi
+    exit 1
+  fi
+fi
+if [ -f "$root/.githooks/$name" ] && [ -f "$root/scripts/_phase_gate_check.py" ]; then
+  bash "$root/.githooks/$name" "$@" || exit 1
+fi
+if [ -x "$0.user" ]; then exec "$0.user" "$@"; fi
+exit 0
+"""
+
+
+FORWARD_HOOK = f"""#!/bin/sh
+{GIT_HOOK_MARK}: written by scripts/install_hooks.py, do not edit
+hook="$(git rev-parse --show-toplevel 2>/dev/null)/.githooks/$(basename "$0")"
+if [ -x "$hook" ]; then exec "$hook" "$@"; fi
+exit 0
+"""
+
+
+def _git_common() -> "Path | None":
+    out = _git_out("rev-parse", "--git-common-dir")
+    return (ROOT / out).resolve() if out else None
+
+
+def _install_git_hooks() -> "str | None":
+    """Write our pre-commit / pre-merge-commit into the git folder; a reason on failure.
+    The user's own hook of that name is kept as `<name>.user` and runs after ours."""
+    common = _git_common()
+    if common is None:
+        return "git folder not found"
+    hooks = common / "hooks"
+    if os.path.islink(hooks) or (hooks.exists() and not hooks.is_dir()):
+        return f"{hooks} is not a plain folder"
+    hooks.mkdir(exist_ok=True)
+    names = ("pre-commit", "pre-merge-commit")
+    theirs = []
+    for name in names:
+        path = hooks / name
+        if not os.path.lexists(path):
+            continue
+        if path.is_file() and GIT_HOOK_MARK in path.read_text(encoding="utf-8", errors="replace"):
+            continue
+        if os.path.lexists(hooks / f"{name}.user"):
+            return f"{path} is not ours and {name}.user exists already: merge the two by hand"
+        theirs.append(name)
+    # Other hooks the team keeps in .githooks/ (commit-msg, pre-push, ...) go on running.
+    texts = dict.fromkeys(names, GIT_HOOK)
+    for path in sorted((ROOT / ".githooks").glob("*")):
+        name = path.name
+        if name in names or "." in name or not (path.is_file() and os.access(path, os.X_OK)):
+            continue
+        target = hooks / name
+        if os.path.lexists(target) and not (
+            target.is_file() and GIT_HOOK_MARK in target.read_text(encoding="utf-8", errors="replace")
+        ):
+            print(f"Warning: .githooks/{name} does not run: {target} exists. Merge the two by hand.")
+            continue
+        texts[name] = FORWARD_HOOK
+    # Written in full before anything is moved, and put back when a step fails.
+    ready: "list[tuple[str, Path]]" = []
+    moved: "list[str]" = []
+    try:
+        for name, text in texts.items():
+            fd, tmp = tempfile.mkstemp(dir=str(hooks), prefix=f".{name}.")
+            ready.append((tmp, hooks / name))
+            with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            os.chmod(tmp, 0o755)
+        for name in theirs:
+            os.rename(hooks / name, hooks / f"{name}.user")
+            moved.append(name)
+        for tmp, target in ready:
+            os.replace(tmp, target)
+    except OSError as exc:
+        for name in moved:
+            os.replace(hooks / f"{name}.user", hooks / name)
+        for tmp, _ in ready:
+            if os.path.exists(tmp):
+                os.unlink(tmp)
+        return str(exc)
+    for name in theirs:
+        print(f"Kept your {name} hook as {name}.user (runs after the phase gate).")
+    # Older installs pointed git at the tracked .githooks/ folder. Unset: git then uses
+    # <git folder>/hooks in every worktree, also after the project folder is moved.
+    subprocess.run(["git", "config", "--local", "--unset-all", "core.hooksPath"], check=False)
+    if _git_out("config", "--get", "core.hooksPath"):  # set outside this repo (global)
+        subprocess.run(["git", "config", "--local", "core.hooksPath", str(hooks)], check=True)
+    return commit_hook_problem(ROOT)
+
+
 def preflight(root: Path = ROOT, force: bool = False) -> "str | None":
     """Why install must stop before touching git config, or None to go ahead."""
     top = _git_out("rev-parse", "--show-toplevel")
@@ -462,7 +578,9 @@ def preflight(root: Path = ROOT, force: bool = False) -> "str | None":
         return None
     reasons = []
     current = _git_out("config", "--get", "core.hooksPath")
-    if current and not _same_path(root / current, root / ".githooks"):
+    common = _git_common()
+    ours = [root / ".githooks", *([common / "hooks"] if common else [])]
+    if current and not any(_same_path(root / current, o) for o in ours):
         reasons.append(f"core.hooksPath is already set to {current!r}")
     if (root / ".husky").is_dir():
         reasons.append(".husky/ exists (husky manages git hooks)")
@@ -472,8 +590,8 @@ def preflight(root: Path = ROOT, force: bool = False) -> "str | None":
         return None
     return (
         "Another git hook manager is in use:\n  - " + "\n  - ".join(reasons) + "\n"
-        "Setting core.hooksPath=.githooks would stop those hooks from running.\n"
-        "Rerun with --force to override (then call their hooks from .githooks yourself)."
+        "Installing the phase gate in .git/hooks would stop those hooks from running.\n"
+        "Rerun with --force to override (then call their hooks from .git/hooks/pre-commit.user yourself)."
     )
 
 
@@ -482,7 +600,7 @@ def main(argv: "list[str] | None" = None) -> int:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Set core.hooksPath even if another hooksPath / husky / pre-commit is in use.",
+        help="Install the git hooks even if another hooksPath / husky / pre-commit is in use.",
     )
     args = parser.parse_args(argv)
     os.chdir(ROOT)
@@ -492,7 +610,10 @@ def main(argv: "list[str] | None" = None) -> int:
         return 1
     python_cmd = python_command_string()
 
-    subprocess.run(["git", "config", "core.hooksPath", ".githooks"], check=True)
+    failed = _install_git_hooks()
+    if failed:
+        print(f"install-hooks stopped: git hooks NOT installed ({failed}).", file=sys.stderr)
+        return 1
 
     executables = [
         ROOT / ".githooks" / "pre-commit",
@@ -532,7 +653,7 @@ def main(argv: "list[str] | None" = None) -> int:
     _warn_disabled_hooks(ROOT)
     _apply_vscode_explorer_settings()
 
-    print("Installed: core.hooksPath=.githooks")
+    print("Installed: .git/hooks/pre-commit, pre-merge-commit (stay when you switch branches)")
     print(f"Python for hooks: {python_cmd}")
     if cursor_skipped:
         print(

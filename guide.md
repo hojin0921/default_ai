@@ -206,6 +206,8 @@ flowchart LR
 
 `install-hooks` 실행 시 Cursor·Claude Code handoff 훅 Python 경로가 맞춰집니다. `.cursor/handoff.md`는 gitignore. 상태는 `.cursor/gate.json`.
 
+handoff에는 Phase Plan의 **다음으로 넘길 내용**(정한 것·남은 문제·다음 할 일)이 함께 들어갑니다. AI가 사람 확인을 받기 전에 채우므로, 확인할 때 한번 읽어 보세요.
+
 ---
 
 ## 1. 준비 (복사/클론 후 한 번)
@@ -224,7 +226,7 @@ flowchart LR
 
 **Python이 필요한 이유:** gate CLI · Cursor 쓰기/커밋 차단 훅 · git pre-commit · `new-project` / `install-hooks` 스크립트.
 
-**Git이 필요한 이유:** `git init` · pre-commit 훅 · `install-hooks`가 `core.hooksPath` 설정.
+**Git이 필요한 이유:** `git init` · pre-commit 훅 · `install-hooks`가 `.git/hooks/`에 훅 설치.
 
 #### macOS
 
@@ -322,12 +324,13 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 
 - **부모 폴더** (예: `~/Desktop` · `%USERPROFILE%\Desktop`)와 **새 프로젝트 이름**을 물어본다  
 - **폴더가 없으면 생성**, **있으면 그 안에** 템플릿 복사 (이전 실패로 일부만 있어도 재실행 가능)  
-- `.git` · `.cursor/gate.json`(템플릿 개발 상태) · 템플릿 전용 파일(`.github/`, `scripts/_verify_phase_gate.py`, `new-project` 스크립트) 제외하고 복사 (`guide.md`는 복사, `.gitignore`로 로컬 유지)  
-- **`.gitignore.project` → `.gitignore`** 로 교체 (AI·gate 파일은 git 제외, `src/` · `docs/` 등만 커밋)  
+- `.git` · `.cursor/gate.json`(템플릿 개발 상태) · 템플릿 전용 파일(`.github/`, `scripts/_verify_phase_gate.py`, `new-project` 스크립트) 제외하고 복사 (`guide.md`도 복사)  
+- **`.gitignore.project` → `.gitignore`** 로 교체. AI 규칙·스킬·계획은 **커밋**하고, 게이트 상태·handoff·개인 설정(MCP 설정 포함)·`.env`·백업은 제외한다  
+- **AI 파일을 커밋하지 않으려면** 끝에 `--local-only`를 붙인다: `./scripts/new-project.sh ~/Desktop/my-app --local-only`. 예전 템플릿으로 만든 프로젝트는 `.gitignore`의 기존 줄을 지우지 않으므로 계속 로컬에만 남는다. 커밋으로 바꾸려면 **먼저** `new-project`를 다시 실행하고(개인 설정 제외 줄이 추가된다), `.gitignore`에서 `.gitignore.project-local`에 있는 줄을 **모두** 지운다. 일부만 지우면 훅 설정만 커밋되고 스크립트가 빠져 클론에서 훅이 실패할 수 있다  
 - **`.vscode/settings.json.project` → `.vscode/settings.json`** 로 교체 (Cursor 왼쪽 탐색기에서 AI 파일 숨김). 적용 후 **창 새로고침** (`Cmd+Shift+P` → `Developer: Reload Window`)  
 - **`README.md`·`docs/`** 는 빈 양식(`.project-skeleton/`)으로 시작. 킥오프·구현 때 채운다  
 - `git init` → 훅 설치 → gate status 까지 자동 실행  
-- **이미 파일이 있는 폴더**면 병합: `.gitignore`는 없는 줄만 추가, `AGENTS.md`·`CLAUDE.md`는 기존 규칙을 위에 두고 템플릿 규칙을 표시 구역(`ai-template:start`~`end`)으로 뒤에 추가(다시 실행하면 그 구역만 갱신), `README.md`·`.vscode/settings.json`·`.env.example`·`.cursorignore`는 유지, `.claude/settings.json`·`.cursor/hooks.json`은 백업 후 유지(install-hooks가 우리 훅만 병합), 나머지 겹치는 파일은 `.template-backup-<시각>/`에 백업 후 덮어씀. 예전 템플릿으로 만든 프로젝트면 `AGENTS.md`·`CLAUDE.md`에 직접 추가한 줄을 찾아 위쪽에 옮기고(템플릿 git 이력이 없으면 경고만), 제품에서 실행할 수 없는 템플릿용 `.github/workflows/verify.yml`은 백업 후 제거(직접 고친 파일은 두고 경고). 심볼릭 링크·폴더 밖 경로·같은 이름 폴더는 건드리지 않고 목록을 출력하며, git init·install-hooks·gate status 없이 종료 코드 1  
+- **이미 파일이 있는 폴더**면 병합: `.gitignore`는 없는 줄만 추가, `AGENTS.md`·`CLAUDE.md`는 기존 규칙을 위에 두고 템플릿 규칙을 표시 구역(`ai-template:start`~`end`)으로 뒤에 추가(다시 실행하면 그 구역만 갱신), `README.md`·`.vscode/settings.json`·`.env.example`·`.cursorignore`는 유지, `.claude/settings.json`·`.cursor/hooks.json`은 백업 후 유지(install-hooks가 우리 훅만 병합), 나머지 겹치는 파일은 `.template-backup-<시각>/`에 백업 후 덮어씀. 예전 템플릿으로 만든 프로젝트면 `AGENTS.md`·`CLAUDE.md`에 직접 추가한 줄을 찾아 위쪽에 옮기고(`AGENTS.md` § 프로젝트 정보에 채운 내용은 그 자리에 그대로 둔다. 템플릿 git 이력이 없으면 경고만), 제품에서 실행할 수 없는 템플릿용 `.github/workflows/verify.yml`은 백업 후 제거(직접 고친 파일은 두고 경고). 심볼릭 링크·폴더 밖 경로·같은 이름 폴더는 건드리지 않고 목록을 출력하며, git init·install-hooks·gate status 없이 종료 코드 1  
 - Python은 `python3` → `python` 순으로 찾는다 (Windows `.cmd`/`.ps1`은 `py -3` 우선)  
 
 <!-- template-only:end -->
@@ -339,6 +342,14 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 | Windows CMD | `scripts\install-hooks.cmd` |
 | Windows PowerShell | `.\scripts\install-hooks.ps1` |
 
+팀원이 프로젝트를 클론했을 때도 **각자 한 번** 실행한다. 규칙·스킬은 커밋돼 있지만 git 훅 연결은 컴퓨터마다 따로다. Windows에서는 훅 설정 파일(`.cursor/hooks.json`·`.claude/settings.json`·`.agents/hooks.json`)에 그 컴퓨터의 Python 명령이나 경로가 들어갈 수 있으니, 그 변경은 커밋하지 않는다. 그대로 두면 `next-phase`와 `git stash`가 커밋하지 않은 변경으로 보고 멈추므로, 사람이 터미널에서 이 컴퓨터만의 변경으로 표시한다:
+
+```bash
+git update-index --skip-worktree .cursor/hooks.json .claude/settings.json .codex/hooks.json .agents/hooks.json
+```
+
+훅 설정을 실제로 고쳐 커밋할 때는 `--no-skip-worktree`로 먼저 되돌린다.
+
 게이트 상태 확인:
 
 | OS | 명령 |
@@ -348,13 +359,13 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 | Windows PowerShell | `.\scripts\gate.cmd status` |
 | 공통 (Python) | `python scripts/_gate_cli.py status` |
 
-`install-hooks`는 Git `core.hooksPath=.githooks` 설정과 Cursor 훅용 Python 명령(`python3` 또는 `python`)을 맞춘다.
+`install-hooks`는 `.git/hooks/`에 커밋 잠금 훅을 설치하고(브랜치를 옮겨도 남는다. 원래 있던 훅은 `<이름>.user`로 옮겨 이어서 실행) Cursor 훅용 Python 명령(`python3` 또는 `python`)을 맞춘다.
 다른 `core.hooksPath`·`.husky/`·`.pre-commit-config.yaml`이 있으면 멈춘다 (`--force`로 진행). 다른 저장소의 하위 폴더에서는 설치하지 않는다. `.cursor/hooks.json`·`.claude/settings.json`은 기존 내용에 우리 훅을 병합한다.
 
 <!-- template-only:start -->
 ### 수동 복사
 
-`guide.md`는 새 프로젝트에도 복사한다. `.gitignore.project`(→ `.gitignore`)가 git에서 제외하므로 로컬에만 남는다.
+`guide.md`는 새 프로젝트에도 복사한다.
 
 **macOS / Linux (rsync 있을 때)**
 
@@ -363,12 +374,15 @@ scripts\new-project.cmd C:\Users\you\Desktop\my-new-project
 rsync -a --exclude='.git' --exclude='.cursor/gate.json' --exclude='.cursor/handoff.md' \
   --exclude='.env' --exclude='.env.local' --exclude='.claude/settings.local.json' \
   --exclude='/.github' --exclude='/docs/decisions/0*' \
+  --include='/.cursor/plans/_*.md' --exclude='/.cursor/plans/*.md' \
+  --exclude='.cursor/mcp.json' --exclude='.codex/config.toml' --exclude='.gitignore.project-local' \
   --exclude='/scripts/_verify_phase_gate.py' --exclude='/scripts/new[-_]project*' \
   /path/to/default_ai/ /path/to/my-new-project/
 cd /path/to/my-new-project
 cp .project-skeleton/README.project.md README.md   # 제품 README 빈 양식 ({{PROJECT_NAME}}은 이름으로 바꾼다)
 cp -R .project-skeleton/docs/. docs/               # 제품 docs 빈 양식
-cp .gitignore.project .gitignore   # AI 파일(.cursor/, AGENTS.md 등) git 제외
+cp .gitignore.project .gitignore   # AI 규칙·스킬은 커밋, 게이트 상태·개인 설정은 제외
+# AI 파일을 로컬에만 두려면: cat /path/to/default_ai/.gitignore.project-local >> .gitignore
 mkdir -p .vscode && cp .vscode/settings.json.project .vscode/settings.json   # 탐색기 숨김
 git init
 ./scripts/install-hooks.sh
@@ -378,7 +392,7 @@ git init
 **Windows (탐색기 또는 PowerShell)**
 
 1. 템플릿 폴더 내용을 새 폴더에 복사한다.  
-2. **제외:** `.git`·`.github` 폴더 · `.cursor/gate.json` · `.env` · `scripts/_verify_phase_gate.py` · `scripts/new-project.*`·`new_project.py`  
+2. **제외:** `.git`·`.github` 폴더 · `.cursor/gate.json` · `.cursor/handoff.md` · `.cursor/plans/`의 `_`로 시작하지 않는 계획 · `docs/decisions/0*` · 개인 설정(`.claude/settings.local.json`, `.cursor/mcp.json`, `.codex/config.toml`) · `.gitignore.project-local` · `.env` · `scripts/_verify_phase_gate.py` · `scripts/new-project.*`·`new_project.py`  
 3. 새 폴더에서 `.gitignore.project` → `.gitignore`, `.vscode/settings.json.project` → `.vscode/settings.json` 복사  
 4. 새 폴더에서:
 
@@ -729,7 +743,7 @@ Phase가 여러 개면 2번째부터는 상세 계획을 따로 승인한다. �
 
 - **코드로 보는 파일** (Plan 승인 전 쓰기 차단): `src/`·`app/`·`components/`·`pages/`·`api/`·`public/` 등 코드 폴더 전부와, 그 밖의 위치라도 코드 확장자(`.py` `.ts` `.html` `.css` `.sql` …)나 `package.json`·`Dockerfile` 같은 파일. `docs/`와 `.cursor/` 등 점(.) 폴더의 확장자는 보지 않는다.
 - **`scripts/`**: 게이트 도구, `lib/`, `_`로 시작하는 이름, Python 표준 모듈과 같은 이름(`json.py`)은 막힌다. 그 외 제품 스크립트(`scripts/seed.py`, `scripts/db/…`)는 일반 코드처럼 Plan 승인 뒤 쓸 수 있다. 셸로 폴더에 복사(`cp x scripts/`)하면 이름을 몰라 막히니 파일 이름까지 쓴다. (Python 3.9 이하는 `scripts/` 전부 막힘)
-- **`git stash`**: 게이트 도구가 git 추적 대상이 아닌 제품 저장소에서는 된다. `-a`/`--all`과 이 템플릿 저장소에서는 막힌다. `git reset --hard`는 항상 막힌다.
+- **`git stash`**: 게이트 도구(`scripts/lib/`, `.githooks/`, 훅 설정 등)에 커밋하지 않은 변경이 없으면 된다. `-a`/`--all`은 항상 막힌다. `git reset --hard`는 항상 막힌다.
 - **정리 명령**: `find . -name '*.pyc' -delete`처럼 `-name` 뒤가 `*.pyc` `*.pyo` `*.log` `*.tmp` `*.swp` `*.bak` `*.orig` `*~` `.DS_Store` `Thumbs.db`이고 `-delete`가 맨 끝이면 된다.
 - **되돌아가기**: `advance explore|document|plan`을 하면 상세 Plan·디자인 승인이 지워진다. 다시 승인해야 구현할 수 있다.
 
@@ -931,7 +945,7 @@ Verify는 `senior-qa` ∥ `senior-security` **병렬**, 보안 **1회** (보류�
 | Handoff (로컬) | `.cursor/handoff.md` (gitignore) |
 | Plans | `.cursor/plans/_template.md` |
 | Gate | `.cursor/gate.json`, `scripts/gate.sh` |
-| Git hook | `.githooks/pre-commit` ← `install-hooks.sh`로 연결 |
+| Git hook | `.git/hooks/pre-commit` ← `install-hooks.sh`가 설치, `.githooks/pre-commit`을 이어서 실행 |
 | 사람용 상세 | `docs/ai/agent-workflow.md` |
 
 다른 프로젝트에 쓸 때: **이 레포를 복사**하면 Skills·Hooks·Rules가 함께 간다.

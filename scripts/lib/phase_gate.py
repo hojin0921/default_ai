@@ -244,10 +244,36 @@ def load_gate(root: Path | None = None) -> dict[str, Any]:
 
 def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
     tmp = path.with_name(path.name + ".tmp")
-    with tmp.open("w", encoding="utf-8") as f:
+    with tmp.open("w", encoding="utf-8", newline="\n") as f:  # the sh commit hook reads it
         json.dump(data, f, ensure_ascii=False, indent=2)
         f.write("\n")
     os.replace(str(tmp), str(path))
+
+
+GIT_HOOK_MARK = "# phase-gate git hook"
+
+
+def commit_hook_problem(root: Path) -> "str | None":
+    """Why git would commit here without asking the gate, or None when the lock is installed."""
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_ENV_DROP}
+    try:
+        proc = subprocess.run(
+            ["git", "rev-parse", "--git-path", "hooks/pre-commit"],
+            cwd=str(root), env=env, capture_output=True, text=True, timeout=10, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "git does not answer"
+    if proc.returncode != 0:
+        return "not a git repository"
+    hook = root / proc.stdout.strip()
+    try:
+        text = hook.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return f"{hook} is missing"
+    # Older installs run the tracked .githooks/pre-commit directly.
+    if GIT_HOOK_MARK in text or "_phase_gate_check.py" in text:
+        return None
+    return f"{hook} is not the phase gate's hook"
 
 
 def gate_source_warning(gate: dict[str, Any], root: Path | None = None) -> str:
@@ -2300,13 +2326,15 @@ def _git_config_writes(words: list[str]) -> bool:
 
 
 def _stash_moves_tooling(root: Path) -> bool:
-    """Would `git stash [-u]` revert or remove gate tooling? Only when git tracks it or sees
-    it as untracked; in a product repo it is git-ignored. Unknown counts as yes."""
-    paths = ["scripts/lib", "scripts/gate.sh", ".githooks", ".cursor/hooks", *GATE_INFRA_FILES[1:]]
+    """Would `git stash [-u]` revert or remove gate tooling? Only when it has uncommitted
+    changes or is untracked (not when committed or git-ignored). Unknown counts as yes."""
+    paths = ["scripts/lib", "scripts/gate.*", "scripts/_*.py", "scripts/*_hook.py", "scripts/*hooks*",
+             "scripts/handoff_session_context.py", "scripts/phase-gate-check.sh",
+             ".githooks", ".cursor/hooks", *GATE_INFRA_FILES[1:]]
     try:
         proc = subprocess.run(
-            ["git", "-c", "core.fsmonitor=false", "-C", str(root), "ls-files", "-c", "-o",
-             "--exclude-standard", "--", *paths],
+            ["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", str(root),
+             "status", "--porcelain", "--untracked-files=all", "--", *paths],
             capture_output=True, text=True, timeout=3, check=False,
         )
     except (OSError, subprocess.SubprocessError):

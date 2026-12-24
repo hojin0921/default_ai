@@ -36,6 +36,7 @@ from lib.phase_gate import (  # noqa: E402
     VALID_KICKOFF_STEPS,
     VALID_STEPS,
     can_advance_to,
+    commit_hook_problem,
     find_repo_root,
     gate_source_warning,
     load_gate,
@@ -43,6 +44,16 @@ from lib.phase_gate import (  # noqa: E402
     reset_phase_delivery_flags,
     save_gate,
 )
+
+
+def _warn_commit_hook(root) -> None:
+    problem = commit_hook_problem(root)
+    if problem:
+        print(
+            f"phase-gate: git commits are NOT locked ({problem}). "
+            "Run install-hooks once on this computer (scripts/install-hooks.sh or .cmd).",
+            file=sys.stderr,
+        )
 
 
 def _emit_handoff_note(root, gate, *, reason: str, prev_phase: "int | None" = None) -> None:
@@ -99,6 +110,8 @@ def main(argv: "list[str]") -> int:
         warning = gate_source_warning(gate, root)
         if warning:
             print(warning, file=sys.stderr)
+        if gate.get("enabled"):
+            _warn_commit_hook(root)
         print(json.dumps(gate, ensure_ascii=False, indent=2))
         return 0
 
@@ -118,6 +131,7 @@ def main(argv: "list[str]") -> int:
         gate["phase"] = int(raw_phase)
         gate["step"] = "explore"
         save_gate(gate, root)
+        _warn_commit_hook(root)
         print(json.dumps(load_gate(root), ensure_ascii=False, indent=2))
         return 0
 
