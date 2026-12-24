@@ -487,7 +487,9 @@ def _run(root: Path) -> None:
     assert ctx and "gate is off" in ctx and "### Start prompt" not in ctx
     ctx = read_handoff_for_session(root, {**g_h, "plan_approved": False})
     assert ctx and "plan is not approved yet" in ctx and "### Start prompt" not in ctx
-    print("PASS stale handoff not injected")
+    ctx = read_handoff_for_session(root, {**g_h, "step": "review", "verify_approved": True})
+    assert ctx and "gate.sh off" in ctx and "next-phase" in ctx and "### Start prompt" not in ctx
+    print("PASS stale handoff not injected; a passed Phase says how to finish")
 
     from lib.chat_handoff import find_phase_plan
 

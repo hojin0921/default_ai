@@ -309,6 +309,12 @@ def main(argv: "list[str]") -> int:
             return 1
         gate["allow_commit"] = True
         save_gate(gate, root)
+        if gate.get("enabled"):
+            print(
+                "commit unlocked: the human commits now. Then, when the human says so: "
+                "`next-phase` if the Plan has another Phase, or `off` if this was the last one.",
+                file=sys.stderr,
+            )
         print(json.dumps(load_gate(root), ensure_ascii=False, indent=2))
         return 0
 

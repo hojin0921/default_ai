@@ -81,6 +81,7 @@ Phase 보고: 변경 요약, docs 갱신, 검증 결과, User Test Guide, 실행
 - 자동 구간의 `kickoff phase_plan`·`advance document`·`advance plan`·`phase-ui`·`advance verify`·`advance review`는 해당 단계가 끝나면 **묻지 않고** 실행한다. 단계와 산출물은 건너뛰지 않는다. 꺼져 있는 게이트를 Large에서 켜는 `on`과, 승인된 Plan 안에서 Verify·Review 지적을 고치러 돌아가는 `advance implement`도 묻지 않는다.
 - 승인 지점의 `./scripts/gate.sh`(off/approve-design/approve-plan/approve-plan-body/approve-design-spec/advance implement(Phase에서 처음)/approve-verify/allow-commit/next-phase)는 **이번 사용자 메시지의 명시적 채팅 선택/승인**이 있을 때만 실행한다. 선택→명령은 1:1(또는 메뉴에 명시된 한 세트). 애매하면 재질문하고 실행하지 않는다.
 - 승인 지점마다 선택 UI를 제시한다: **`AskQuestion`이 있으면 한글 옵션 클릭 카드(우선)**, 없으면 `guide.md` §4의 **한글 번호 텍스트**로 대체. 선택 전에는 게이트를 전진·구현하지 않는다. 사람은 동일 명령을 터미널에서 직접 실행해도 된다.
+- 사람 확인을 통과하고 커밋한 뒤 사람이 “다음”이라고 하면 `./scripts/gate.sh next-phase`, 마지막 Phase라 “끝”이라고 하면 `./scripts/gate.sh off`를 실행한다 (Windows Agent는 `python scripts/_gate_cli.py`). 켜 둔 채 끝내면 다음 작은 수정이 막힌다.
 - 사람 확인 메뉴에 커밋 항목을 넣지 않는다. 통과 선택 시 `allow-commit`만 대행하고, `git commit`은 사람이 직접 한다.
 - 커밋은 `allow_commit` 필요 (`./scripts/install-hooks.sh` 후 pre-commit).
 

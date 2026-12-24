@@ -175,6 +175,13 @@ def _handoff_snapshot(text: str) -> tuple[int | None, str | None]:
 
 def read_handoff_for_session(root: Path, gate: dict[str, Any]) -> str | None:
     """Compact context for sessionStart hook. Stale handoff (gate moved on) is not injected."""
+    if gate.get("enabled") and gate.get("verify_approved"):
+        return (
+            f"Phase {int(gate.get('phase') or 1)} passed the human check and is waiting for the "
+            "human to commit. When the human says so: run `./scripts/gate.sh next-phase` if the "
+            "Phase Plan has another Phase, or `./scripts/gate.sh off` if this was the last one "
+            "(left on, the gate blocks the next small fix)."
+        )
     path = handoff_path(root)
     if path.is_file():
         text = path.read_text(encoding="utf-8")
