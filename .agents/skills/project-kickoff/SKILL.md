@@ -17,7 +17,7 @@ description: >-
 | K1 Discover | `senior-pm` | `senior-pm` |
 | K2 Design | `senior-architect` then `senior-pm` then (`senior-design` if UI) | matching |
 | K3 Docs | `senior-pm` (`docs/product.md`) then `senior-architect` | matching |
-| K4 Phase Plan | `senior-pm` then `senior-architect` | matching |
+| K4 Phase Plan + Phase 1 상세 | `senior-pm` then `senior-architect` then (`senior-design` if UI) | matching |
 
 You are the **orchestrator**. Do **not** write K2/K3/K4 specialist bodies yourself. Launch per `delivery-phase` **Specialist launch** (host adapter + Isolation Pass). Input package: K1 answers, paths, previous artifacts. No `.env` secrets.
 
@@ -65,7 +65,7 @@ Before the choice UI, always put this block **after** the Mermaid:
 AskQuestion `prompt` must say the picture is **바로 위**, and name the real path when there is a file, e.g.  
 `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 .cursor/plans/<name>-design.md 를 연 뒤 어떻게 할까요?`
 
-Before every K2, K4, and Phase detail Plan choice:
+Before every K2, K4, and later Phase detail Plan choice:
 1. Put the **한눈 그림 블록** in **this reply** (Mermaid fence + 글 흐름). Do not AskQuestion about a picture that is missing from this message.
 2. Also put **지금 볼 곳**.  
 At K1 이해 요약, K3, Explore and Document there is no choice UI: still show the 한눈 그림, then continue.
@@ -77,7 +77,7 @@ K3: reuse the agreed K2 diagram in chat; do not invent a new architecture.
 
 K2 합의(추천 또는 대안 조합) → `./scripts/gate.sh approve-design` then K3.  
 K3 done → `./scripts/gate.sh kickoff phase_plan` then K4 (no choice needed).  
-K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Document → Plan, stop there. Do **not** run `on` together with `approve-plan` (`on` clears `design_approved`).
+K4 option 1 → the command sequence in § K4, then Phase 1 Implement. Do **not** run `on` together with `approve-plan` (`on` clears `design_approved`).
 
 ### K1 Discover
 
@@ -150,9 +150,9 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Docume
 
    AskQuestion prompt: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 .cursor/plans/<short-name>-design.md 를 연 뒤 어떻게 할까요?`
 
-   1. 추천 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체 계획 초안까지 진행해 주세요  
+   1. 추천 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체·1단계 계획까지 진행해 주세요  
       → 설계 파일 Stack에 확정 표시, `./scripts/gate.sh approve-design`, then K3 and K4 Draft  
-   2. 대안 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체 계획 초안까지 진행해 주세요  
+   2. 대안 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체·1단계 계획까지 진행해 주세요  
       → 설계 파일의 Stack과 그에 따라 달라지는 구조를 대안으로 고친 뒤 1과 같다  
    3. 설계 내용을 수정해 주세요 (문서화는 아직 하지 않음)  
    4. 지금은 보류할게요  
@@ -169,27 +169,30 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Docume
    Leave development/testing/deployment TODO if unknown.
 2. Mark `*-design.md` Status **Documented** (optional).
 3. Do **not** write Phase Plan before the docs are done.
-4. End with the agreed K2 **한눈 그림** (do not invent a new one), then **지금 볼 곳** of every docs path written this step. Then run `./scripts/gate.sh kickoff phase_plan` and continue to K4 without asking. If writing the docs shows that the agreed design must change, stop and ask instead.
+4. Notice line: `✔ 문서 정리 완료 → 전체·1단계 계획 작성` (no `K3`, `K4`). End with the agreed K2 **한눈 그림** (do not invent a new one), then **지금 볼 곳** of every docs path written this step. Then run `./scripts/gate.sh kickoff phase_plan` and continue to K4 without asking. If writing the docs shows that the agreed design must change, stop and ask instead.
 
-### K4 Phase Plan
+### K4 Phase Plan + Phase 1 상세
 
-1. Create `.cursor/plans/<short-name>.md` from `.cursor/plans/_template.md`.
+전체 계획과 Phase 1 상세 계획을 이어서 쓰고 **한 번에** 승인받는다. 전체 계획만 따로 묻지 않는다.
+
+1. Launch `senior-pm` **once** for both files: `.cursor/plans/<short-name>.md` from `.cursor/plans/_template.md`, and `.cursor/plans/<short-name>-phase1.md` (files, order, tests, 직접 확인 가이드 draft). The design is not repeated in either.
 2. Map every must-have feature to Delivery **Phase 1…N** (dependency, risk, demoable slices).
 3. For each Phase, fill Goal, In/Out, AI Verify, User Test Guide draft, 실행 가이드 draft (or “실행 대상 없음”), and the 6-step checklist. Leave **역할 기여** rows empty until Review / last Phase. Fill **다음으로 넘길 내용** (decisions made in K1–K2, open problems, what Phase 1 does first): it goes into the first handoff.
 4. Add a **한눈 그림** (Mermaid flowchart Phase 1→N, short titles, arrows = 순서·의존). Put it in the plan file and in chat.
-5. Set Status to **Draft**. Ask the human to approve before any Delivery Phase work.
-6. End with the Phase **한눈 그림**, then **지금 볼 곳**, then:
+5. `senior-architect` reads both files against the design (structure, file order, missed edge cases) and fixes gaps in place. It does not re-run checks `senior-pm` already did; a new check only for a premise nobody confirmed, at most one or two minutes. If Phase 1 has UI, `senior-design` then writes the visual spec `.cursor/plans/<short-name>-phase1-design-spec.md`. No separate Explore / Document round for Phase 1 (`delivery-phase` `large.md` § 새 제품의 Phase 1).
+6. Set Status to **Draft**. No Delivery Phase work before the approval.
+7. End with the Phase **한눈 그림**, then **지금 볼 곳** (전체 계획, 1단계 상세, 화면 스펙), then:
 
    AskQuestion prompt: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 .cursor/plans/<short-name>.md 를 연 뒤 어떻게 할까요?`
 
-   1. 이 전체 계획을 승인하고, Phase 1 상세 계획(Plan)까지 진행해 주세요  
-      → `./scripts/gate.sh approve-plan`, then Phase 1 Explore → Document → Plan, stop before code  
+   1. 전체 계획과 1단계 상세 계획을 승인하고, 1단계를 만들어 주세요  
+      → in this order, stop at the first failure: `approve-plan` → `advance document` → `advance plan` → `phase-ui true|false` → `approve-plan-body` → (UI면) `approve-design-spec` → `advance implement`, then **`senior-dev`**  
    2. 계획 내용을 수정해 주세요 (지금은 승인하지 않음)  
    3. 지금은 보류할게요. 나중에 이어갈게요  
 
 ## Out of scope
 
-- Writing application code before the approval (Large: Phase detail Plan, 간이: the combined plan)
+- Writing application code before the approval (Large: K4, 간이: the combined plan)
 - Skipping K1, or K2–K3 when the size is Large
 - Skipping to Implement
 - Editing `.cursor/gate.json` directly, or passing a human approval point (K2, K4) without an explicit human chat choice

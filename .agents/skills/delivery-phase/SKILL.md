@@ -87,7 +87,7 @@ Fail: writing plan body, visual spec, app code, or UTG as the orchestrator witho
 - **맨 위 `## 요약`** 10줄 이내: 만드는 것, 안 만드는 것, 틀리면 곤란한 가정, 위험. 사람에게는 이것만 읽어도 된다고 알린다.
 - 같은 내용은 한 파일에만 쓰고 나머지는 경로로 가리킨다. 검수 표·수정 이력은 파일에 쌓지 않는다. 본문을 고치고 답변에 한두 줄로 알린다. 담당의 보고는 경로와 사람이 정할 것만 10줄 이내. 파일 내용을 되풀이하지 않는다.
 - **빈 곳을 남긴 채 승인을 묻지 않는다.** 검토에서 나온 빈 곳은 먼저 파일에 반영한다. 사람만 정할 수 있는 것은 메뉴 위에 질문으로 낸다.
-- **전제와 위험은 승인 전에:** 추천 방식이 기대는 전제(예: 껐다 켜도 저장이 남는지)는 이 컴퓨터에서 짧게 볼 수 있으면 계획을 쓰는 담당이 임시 폴더에서 먼저 확인한다. 못 하면 “확인 전”이라고 적는다. 데이터를 저장하면 어떻게 사라질 수 있는지, 누가(다른 파일·프로그램·사람) 읽거나 고칠 수 있는지를 요약과 답변에 쓴다.
+- **전제와 위험은 승인 전에:** 추천 방식이 기대는 전제(예: 껐다 켜도 저장이 남는지)는 이 컴퓨터에서 짧게 볼 수 있으면 계획을 쓰는 담당이 임시 폴더에서 먼저 확인한다(`mkdir -p /tmp/<폴더>`를 **따로** 먼저 실행하고, 다음 명령부터 `cd /tmp/<폴더> && …`로 시작한다. 경로는 변수에 넣지 않고, 확인 코드는 파일로 쓰고 실행하며, 저장소 경로·`cp`·`curl`을 섞지 않는다. 그러면 게이트가 막지 않는다. 서버를 앞에서 띄워 멈춰 있지 않게 한다). 못 하면 “확인 전”이라고 적는다. 데이터를 저장하면 어떻게 사라질 수 있는지, 누가(다른 파일·프로그램·사람) 읽거나 고칠 수 있는지를 요약과 답변에 쓴다.
 - **요청하지 않은 기능**은 In이 아니라 “나중에”에 둔다. 없으면 데이터를 잃는 것처럼 꼭 필요하면 이유와 함께 넣을지 묻는다.
 
 ### 결과 확인 (모든 크기)
@@ -143,7 +143,7 @@ Small/Medium 메뉴: `직접 써 보신 결과는 어떤가요?` (화면이 없�
 
 The primary `senior-*` skill’s **Quality bar** is mandatory. Generic adjectives, empty Out, “구현 완료” with no paths, or a 직접 확인 가이드 a stranger cannot follow all fail—**rewrite before** the human choice UI. Do not skip Self-check.
 
-**쉬운 말:** 사람에게 보이는 글에 K1–K4, Explore, Document, delta 같은 내부 이름을 쓰지 않고 하는 일을 적는다(`조사`, `문서 정리`). Stack·Phase는 처음 나올 때 뜻을 붙인다: `Stack(만드는 방식)`, `Phase(단계)`.
+**쉬운 말:** 사람에게 보이는 글에 K1–K4, Explore, Document, delta 같은 내부 이름을 쓰지 않고 하는 일을 적는다(`조사`, `문서 정리`, `전체 계획`). 진행 알림 한 줄과 계획 파일 본문도 같다(`K2 확정` → `설계 합의`). Stack·Phase는 처음 나올 때 뜻을 붙인다: `Stack(만드는 방식)`, `Phase(단계)`.
 
 **그림 누락 금지:** Explore / Document / Plan (and kickoff K1 이해·K2/K3/K4) replies that ask the human to look at a 한눈 그림 must include, in **this same message**, a mermaid code fence **and** a one-line `글 흐름: A → B → C`. Asking “바로 위 그림을 보세요” with no diagram in the reply is a fail—draw it, then AskQuestion.
 

@@ -940,6 +940,99 @@ def _split_heredocs(text: str) -> tuple[str, list[str]]:
     return "\n".join(kept), bodies
 
 
+def _literal_heredocs(text: str) -> "tuple[str, list[str]] | None":
+    """(_split_heredocs result) when every body is surely text to the shell, else None.
+
+    Every delimiter must be plainly quoted (`<<'EOF'`) and the `<<` a real operator: not
+    inside quotes, after a backslash, in a comment, `((` or `${`, and its line must end
+    outside quotes and without a continuation. Otherwise a fake `<<'X'` hides commands.
+    """
+    rest, bodies = _split_heredocs(text)
+    found = {m.start(): m for m in _HEREDOC_RE.finditer(rest)}
+    if not found or re.search(r"\(\(|\$\{|\$['\"\[]|(?:^|[\s;&|()])#", rest):
+        return None
+    for m in found.values():
+        delim = m.group(2) if m.group(2) is not None else m.group(3)
+        after = rest[m.end() : m.end() + 1]
+        if delim is None or not re.fullmatch(r"[\w.-]+", delim) or after not in ("", *" \t\n;&|)<>"):
+            return None
+    quote, i, on_line = "", 0, False
+    while i < len(rest):
+        ch = rest[i]
+        if i in found:
+            if quote:
+                return None
+            on_line = True
+            i = found[i].end()
+            continue
+        if ch == "\n" and on_line:
+            if quote:
+                return None
+            on_line = False
+        if quote == "'":
+            quote = "" if ch == "'" else quote
+        elif ch == "\\":
+            if on_line and rest[i + 1 : i + 2] in ("\n", "\r"):
+                return None
+            if i + 1 in found:
+                return None
+            i += 1
+        elif ch == quote:
+            quote = ""
+        elif not quote and ch in "'\"":
+            quote = ch
+        i += 1
+    return None if quote else (rest, bodies)
+
+
+# Commands that cannot move the shell, set its variables, or run a script handed to them
+# as shell text. The exceptions below apply only when a command is made of nothing else.
+# Left out on purpose: cp, mv, ln (plant a program or a link), curl (`-K`, `--output-dir`),
+# export, source, and every wrapper (`env -S bash`, `sudo -s`).
+_PLAIN_CMDS = frozenset(
+    "cat cd echo flask grep head kill ls lsof mkdir pip pip3 printf python python3 rm sleep "
+    "tail touch wc".split()
+)
+_PLAIN_DIR_RE = re.compile(r"/bin/|/usr/bin/|(?:\./)?\.venv/bin/(?=(?:python|pip)3?$|flask$)")
+_ASSIGN_WORD_RE = re.compile(r"([A-Za-z_]\w*)=")
+_LONE_AMP_RE = re.compile(r"(?<![&<>])&(?![&>])")  # `cd /tmp && a & b`: b runs outside
+
+
+def _is_plain(words: list[str]) -> bool:
+    """`words` as typed (wrappers and `VAR=x` prefixes not stripped)."""
+    names = [m and m.group(1) for m in map(_ASSIGN_WORD_RE.match, words)]
+    if all(names):  # nothing but assignments, or an empty command
+        return not any(_SHELL_MANAGED_RE.fullmatch(n) for n in names)
+    cmd = _PLAIN_DIR_RE.sub("", words[0], count=1) if _PLAIN_DIR_RE.match(words[0]) else words[0]
+    args = words[1:]
+    if cmd == "sed":  # print lines only
+        return len(args) > 1 and args[0] == "-n" and bool(re.fullmatch(r"[\d,$]+p", args[1]))
+    if cmd == "git":
+        return bool(args) and args[0] in ("status", "diff", "log")
+    if cmd == "printf" and args and args[0].startswith("-"):
+        return False  # `printf -v NAME`
+    return cmd in _PLAIN_CMDS
+
+
+def _only_plain_commands(command: str) -> bool:
+    """Every command is a plain one: no function, `$cmd`, `./script`, `read`, `ln`, ..."""
+    literal = _literal_heredocs(command)
+    if literal is None and "<<" in command:
+        return False
+    shell_text, bodies = literal or (command, [])
+    if re.search(r"\$['\"\[]|\(\s*\)|\bfunction\b|(?:^|[\s;&|()])#", shell_text):
+        return False
+    if _LONE_AMP_RE.search(shell_text):
+        return False
+    try:
+        segs = _lex(shell_text.replace("\\\n", " "), bodies)
+    except ValueError:
+        return False
+    return all(
+        _is_plain(seg.words) and not any("/bin/" in t for t in seg.targets) for seg in segs
+    )
+
+
 def _lex(text: str, bodies: list[str]) -> list[_Segment]:
     """Lex the whole command once. Newline separates commands; quoted newlines stay.
 
@@ -2189,6 +2282,135 @@ def _with_vars(path: str, assigned: "dict[str, set[str]]") -> list[str]:
     return out
 
 
+# --- Scratch folders outside the repo (checking a premise before a plan is approved) ---
+# Only shapes whose meaning is certain are opened up: a literal temp path assigned at the
+# very start of the command, and a `cd` to a real temp folder before anything else.
+_SCRATCH_ROOTS = ("/tmp/", "/private/tmp/", "/var/folders/", "/private/var/folders/")
+_LEAD_ASSIGN_RE = re.compile(
+    r"\s*([A-Za-z_]\w*)=([\"']?)((?:/private)?/(?:tmp|var/folders)/[\w./-]+)\2[ \t]*(?:;|&&|\n)"
+)
+_LEAD_MKDIR_RE = re.compile(r"\s*mkdir[ \t]+-p((?:[ \t]+\"?/[\w./-]+\"?)+)[ \t]*(?:;|&&|\n)")
+_LEAD_CD_RE = re.compile(r"\s*cd[ \t]+(\"?)(/[\w./-]+)\1[ \t]*(?:;|&&|\n)")
+
+
+# Anything that could lead from the scratch folder back to the repo (or cannot be read here).
+_LEAVES_SCRATCH_RE = re.compile(
+    r"\.\.|~|`|\$[{(]|\b(?:OLDPWD|HOME|PWD|DIRSTACK)\b|\bgit\b|\b\w*(?:cd|chdir|pushd|popd|set-location|push-location)\b"
+    r"|\b(?:eval|source|alias|builtin|chroot|sh|bash|zsh|dash|ksh|fish)\b|(?:^|[\s;&|])(?:\.|sl|env)\s"
+    r"|(?:^|\s)(?:(?-i:-C)|--chdir|--directory)",
+    re.I,
+)
+
+
+# Names the shell itself changes while a command runs.
+_SHELL_MANAGED_RE = re.compile(
+    r"_|PWD|OLDPWD|REPLY|OPT\w+|MATCH|MBEGIN|MEND|IFS|RANDOM|SRANDOM|SECONDS|LINENO|EPOCH\w+"
+    r"|HIST\w+|DIRSTACK|FUNCNAME|PIPESTATUS|BASH\w*|ZSH\w*|COLUMNS|LINES|PPID|E?UID|E?GID"
+    r"|status|argv|pipestatus|dirstack|\w*path|\w*PATH"
+)
+
+
+def _expand_scratch_vars(command: str) -> str:
+    """`D=/tmp/x; rm -rf $D` -> `D=/tmp/x; rm -rf /tmp/x`, only when `$D` is sure to hold it.
+
+    The assignment must be a statement of its own at the start of the command (so it always
+    runs), the only mention of the name, and every use a plain `$D` / `${D}` before `/`, a
+    quote, or a separator (zsh gives `$D[1]` and `$D:h` another meaning). Otherwise the
+    command is returned as it was and the variable stays unknown.
+    """
+    if "$" not in command or not _LEAD_ASSIGN_RE.match(command):
+        return command
+    if _NESTED_SHELL_RE.search(command) or not _only_plain_commands(command):
+        return command
+    if any(op in (_literal_heredocs(command) or (command,))[0] for op in _SUBST_OPENERS):
+        return command  # `"$( ... )"` starts a new quoting level that _lex cannot follow
+    pos, values = 0, {}
+    while m := _LEAD_ASSIGN_RE.match(command, pos):
+        name, value = m.group(1), m.group(3)
+        if _SHELL_MANAGED_RE.fullmatch(name) or ".." in value or name in values or len(
+            re.findall(rf"(?<![\w$])(?<!\$\{{){name}\b", command)
+        ) != 1:
+            return command
+        values[name] = value
+        pos = m.end()
+    out = command
+    for name, value in values.items():
+        uses = len(re.findall(rf"\$\{{?[#!=~^]*{name}\b", out))
+        out, done = re.subn(
+            rf"\$(?:{name}|\{{{name}\}})(?=[/\s;\"')&|]|$)", lambda _m, v=value: v, out
+        )
+        if done != uses:
+            return command
+    return out
+
+
+def _lead_assignments_end(command: str) -> int:
+    pos = 0
+    while m := _LEAD_ASSIGN_RE.match(command, pos):
+        pos = m.end()
+    return pos
+
+
+def _is_scratch_dir(path: str, root_s: str) -> bool:
+    """A temp folder that neither is, holds, nor lies inside the repo."""
+    real = os.path.realpath(path) + "/"
+    return real.startswith(_SCRATCH_ROOTS) and not (
+        real.startswith(root_s + "/") or (root_s + "/").startswith(real)
+    )
+
+
+def _leading_scratch_cd(command: str, segs: list[_Segment], root_s: str) -> str | None:
+    """Temp folder the whole rest of `command` runs in, else None.
+
+    The command must start with `cd /tmp/...` (after nothing but literal assignments and
+    `mkdir -p`), hold nothing that could lead back to the repo (another `cd`, `..`,
+    `git`, a nested shell, the repo path), and the `cd` must be sure to succeed: the
+    folder is there, or `mkdir -p` right before makes it below a writable folder.
+    """
+    pos, made = 0, set()
+    while m := _LEAD_ASSIGN_RE.match(command, pos) or _LEAD_MKDIR_RE.match(command, pos):
+        if m.re is _LEAD_MKDIR_RE:
+            made.update(os.path.normpath(w.strip('"')) for w in m.group(1).split())
+        pos = m.end()
+    m = _LEAD_CD_RE.match(command, pos)
+    if not m or ".." in m.group(2):
+        return None
+    target = os.path.normpath(m.group(2))
+    rest = command[m.end() :]
+    if not _only_plain_commands(command):
+        return None
+    literal = _literal_heredocs(rest)
+    if literal and all(_cmd(seg.words) == "cat" for seg in segs if seg.heredocs):
+        # `cat > app.py <<'EOF'`: file text. `..` and `~` in it mean nothing to the shell.
+        if any(_fold(root_s) in _fold(b) or "chdir" in b for b in literal[1]):
+            return None
+        rest = literal[0]
+    try:
+        if any("cd" in seg.words for seg in _lex(rest, [])):  # `c\\d -`, `c""d -`
+            return None
+    except ValueError:
+        return None
+    if _LEAVES_SCRATCH_RE.search(rest) or _fold(root_s) in _fold(rest):
+        return None
+    moves = [seg for seg in segs if _cmd(seg.words) in _CD_CMDS]
+    if any(_cd_target(seg.words) != m.group(2) for seg in moves):  # `c""d -`
+        return None
+    if not _is_scratch_dir(target, root_s):
+        return None
+    if os.path.isdir(target):
+        return target if os.access(target, os.X_OK) else None
+    if not any(d == target or d.startswith(target + "/") for d in made):
+        return None
+    # It does not exist yet, so `mkdir` or `cd` may still fail: `&&` must hold back the rest.
+    chain = command[_lead_assignments_end(command) : m.end()] + rest.rstrip()
+    if re.search(r"[;\n&|]", chain.replace("&&", "").replace("2>&1", "")):
+        return None
+    parent = target
+    while not os.path.lexists(parent):
+        parent = os.path.dirname(parent)
+    return target if os.path.isdir(parent) and os.access(parent, os.W_OK | os.X_OK) else None
+
+
 def shell_writes_code(
     command: str, root: Path | None = None, cwd: str | None = None
 ) -> str | None:
@@ -2196,8 +2418,9 @@ def shell_writes_code(
 
     Relative paths are resolved in every directory the command may run in (see
     _walk_dirs). Unparseable commands fall back to the first code-looking path in the
-    text (fail closed).
+    text (fail closed). After a leading `cd` to a scratch folder only that folder counts.
     """
+    command = _expand_scratch_vars(command)
     try:
         segs = _segments(command)
     except ValueError:
@@ -2206,14 +2429,26 @@ def shell_writes_code(
     root = root or find_repo_root()
     root_s = os.path.realpath(str(root))
     assigned = _assigned_vars(command) if "$" in command else {}
+    scratch = _leading_scratch_cd(command, segs, root_s)
+    moved = False
     for seg, dirs, unknown in _walk_dirs(segs, root, cwd):
+        narrowed = scratch and moved and not _code_strings(seg)  # code may build any path
+        if narrowed:
+            dirs = [scratch]
+        moved = moved or _cmd(seg.words) in _CD_CMDS
         tool = _tool_writes_code(seg.words)
         if tool:
             return tool
         for path in _write_candidates(seg):
             if not path:
                 continue
+            if narrowed and _GLOB_CHARS & set(path.rpartition("/")[0]):
+                # `*/src/a.py` may go through a link into the repo.
+                if is_code_path(re.sub(r"^.*?[*?\[][^/]*/", "", path), root):
+                    return path
             paths, unknown_root = _targets_in(path, dirs, root_s)
+            if narrowed:  # `/tmp/x/src` may be a link into the repo
+                paths += [os.path.realpath(p) for p in paths]
             for variant in _with_vars(path, assigned) if "$" in path else []:
                 paths += _targets_in(variant, dirs, root_s)[0]
             if unknown_root or any(is_code_path(p, root) for p in paths):
@@ -2437,6 +2672,37 @@ def _has_substitution(text: str) -> bool:
     return False
 
 
+_RUNS_SHELL_RE = re.compile(r"system|popen|subprocess|spawn|exec|shell|pty|`\s*;|%x|qx", re.I)
+
+
+def _shell_substitutes(command: str) -> bool:
+    """_has_substitution without heredoc bodies the shell leaves alone (`<<'EOF'`).
+
+    Markdown backticks in such a body are text, for `cat` and Python only: node, ruby and
+    perl give them a meaning. Python code that starts processes still counts.
+    """
+    if "<<" not in command:
+        return _has_substitution(command)
+    literal = _literal_heredocs(command)
+    if literal is None:
+        if any(m.group(4) is not None for m in _HEREDOC_RE.finditer(command)):
+            # `<<EOF`: the shell expands that body, also between single quotes.
+            live = re.sub(r"\\.", "", "\n".join(_split_heredocs(command)[1]))
+            if "`" in live or "$(" in live:
+                return True
+        return _has_substitution(command)
+    rest, bodies = literal
+    if not _only_plain_commands(command) or any(_RUNS_SHELL_RE.search(b) for b in bodies):
+        return _has_substitution(command)
+    if any(
+        (seg.heredocs and _cmd(seg.words) not in ("cat", "python", "python3"))
+        or any(".venv/" in w for w in seg.words[:1])  # a program the body may have replaced
+        for seg in _lex(rest, bodies)
+    ):
+        return _has_substitution(command)
+    return _has_substitution(rest)
+
+
 # `T=$(mktemp -d)`, `kill $(lsof -ti:3000)`: a substitution that only reads something is
 # judged like a variable whose value is not known, instead of being denied outright.
 _READER_CMDS = frozenset(
@@ -2584,9 +2850,9 @@ def _rsync_list_into(words: list[str]) -> bool:
 
 def substitution_next_to_write(command: str) -> bool:
     """The command is denied for the shape `$(...)` + write, not for what it touches."""
-    c = _neutralize_substitutions(command.strip())
+    c = _neutralize_substitutions(_expand_scratch_vars(command.strip()))
     try:
-        return _has_substitution(c) and any(_seg_writes(seg) for seg in _segments(c))
+        return _shell_substitutes(c) and any(_seg_writes(seg) for seg in _segments(c))
     except ValueError:
         return False
 
@@ -2597,7 +2863,7 @@ def _risky_construct(
 ) -> bool:
     """Shapes denied outright while the gate is enabled (see the section comment)."""
     writers = [seg for seg in segs if _seg_writes(seg)]
-    if writers and _has_substitution(command):
+    if writers and _shell_substitutes(command):
         return True  # `cp x $(echo scripts)/y`, `rm -rf $(echo .git/hooks)`
     if _runs_writer_after(command, {"xargs", "parallel"}):
         return True
@@ -2635,7 +2901,7 @@ def shell_disables_gate(
     writes, and interpreter inline code that writes/deletes those paths. Relative paths
     are resolved in every directory the command may run in (payload `cwd`, `cd`, ...).
     """
-    c = _neutralize_substitutions(command.strip())
+    c = _neutralize_substitutions(_expand_scratch_vars(command.strip()))
     if not c:
         return False
     try:

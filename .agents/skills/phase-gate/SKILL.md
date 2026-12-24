@@ -45,9 +45,9 @@ Run the same commands on every OS; only the wrapper differs.
 
 ## Channel (default: chat)
 
-Human approval points are listed in `delivery-phase` (`large.md`) § 사람 승인 지점: K2 design, K4 Phase
-Plan, Phase detail Plan, and one human check per Phase after Review (기존 앱 Large: the first
-three are one approval). At these points **do not** advance the gate
+Human approval points are listed in `delivery-phase` (`large.md`) § 사람 승인 지점: K2 design, K4 (whole
+plan + Phase 1 detail together), the detail Plan of each later Phase, and one human check per Phase
+after Review (기존 앱 Large: design and plans are one approval). At these points **do not** advance the gate
 or implement until the human picks an option in **this** turn.
 
 Everything else advances **without asking**. The orchestrator runs these itself once the step
@@ -88,9 +88,9 @@ Spawned specialists (`senior-*` agents) **must not** run mutating `gate.sh`. Onl
 
 **After K2 overall design Draft**
 
-1. 추천 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체 계획 초안까지 진행해 주세요  
+1. 추천 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체·1단계 계획까지 진행해 주세요  
    → `./scripts/gate.sh approve-design` → K3 docs → `./scripts/gate.sh kickoff phase_plan` → K4 Draft, then stop  
-2. 대안 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체 계획 초안까지 진행해 주세요  
+2. 대안 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체·1단계 계획까지 진행해 주세요  
    → 설계 파일의 Stack을 대안으로 바꾼 뒤 1과 같다  
 3. 설계 내용을 수정해 주세요 (문서화는 아직 하지 않음)  
 4. 지금은 보류할게요  
@@ -99,20 +99,20 @@ Spawned specialists (`senior-*` agents) **must not** run mutating `gate.sh`. Onl
 
 **After K3 docs:** no menu. List the docs written, run `./scripts/gate.sh kickoff phase_plan`, continue to K4.
 
-**After whole-plan Draft (K4)**
+**After whole plan + Phase 1 detail (K4)**
 
-1. 이 전체 계획을 승인하고, Phase 1 상세 계획(Plan)까지 진행해 주세요  
-   → `./scripts/gate.sh approve-plan`, then Phase 1 Explore → Document → Plan, then stop (no code)  
+1. 전체 계획과 1단계 상세 계획을 승인하고, 1단계를 만들어 주세요  
+   → `approve-plan` → `advance document` → `advance plan` → `phase-ui true|false` → `approve-plan-body` → (UI면) `approve-design-spec` → `advance implement` → **`senior-dev`**. Stop at the first command that fails.  
    Do **not** run `on` with `approve-plan` (`on` clears `design_approved`).  
 2. 계획 내용을 수정해 주세요 (지금은 승인하지 않음)  
    — same/next message may include edit details  
 3. 지금은 보류할게요. 나중에 이어갈게요  
 
-**After Delivery Explore / Document:** no menu.
+**After Delivery Explore / Document (Phase 2부터):** no menu.
 Explore needs the **senior-pm** verdict `설계 충분` (`보완 필요` → ask the one 보완 질문 first). Then
 `./scripts/gate.sh advance document` → Document → `./scripts/gate.sh advance plan` → Plan.
 
-**After Phase detail Plan (step plan)**
+**After Phase detail Plan (step plan, Phase 2부터)**
 
 Chat must include **senior-pm** Plan + (if UI) **senior-design** spec + 한눈 그림 + **지금 볼 곳**.  
 AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 <Plan 경로> 를 연 뒤 어떻게 할까요?`

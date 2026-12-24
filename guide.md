@@ -61,26 +61,27 @@ flowchart TB
     K2PM[K2 설계 검수\n시니어 기획]
     K3[K3 docs]
     OK2[사람 승인 · 설계]
-    K4[K4 Phase Plan]
-    OK[사람 승인 · 전체 계획]
+    K4[K4 전체 계획\n+ Phase 1 상세]
+    OK[사람 승인 · 계획]
     K1 --> K2A --> K2PM --> OK2 --> K3 --> K4 --> OK
   end
   subgraph loop["③ Delivery Phase 1…N"]
-    EXP[Explore\n설계→PM 검수]
-    REST[Document→Plan · 사람 승인\n→Implement→Verify→Review\n(마지막 Phase는 전체 보안 추가)]
+    EXP[Phase 2부터 Explore\n설계→PM 검수]
+    PLAN[Document→Plan · 사람 승인]
+    REST[Implement→Verify→Review\n마지막 Phase는 전체 보안 추가]
     HV[사람 확인 1회 · 커밋]
-    EXP --> REST --> HV
+    EXP --> PLAN --> REST --> HV
   end
   subgraph endflow["④ 끝"]
     DONE[개발 완료]
   end
   HOOK --> K1
-  OK --> EXP
+  OK --> REST
   HV -->|다음 Phase| EXP
   HV -->|마지막 Phase| DONE
 ```
 
-글 흐름: **준비** → **킥오프(K1 질문 → K2 설계 → PM 설계 검수 → docs → Plan 승인)** → **Phase마다(6단계 → 사람 확인 1회 → 커밋)** → (마지막 Phase는 Review에 **branch 보안** 추가) → **완료**
+글 흐름: **준비** → **킥오프(K1 질문 → K2 설계 → PM 설계 검수 → docs → 전체 계획+Phase 1 상세 승인)** → **Phase 1 구현 → 사람 확인 1회 → 커밋** → **Phase 2부터 6단계 → 사람 확인 1회 → 커밋** → (마지막 Phase는 Review에 **branch 보안** 추가) → **완료**
 
 **K2·Explore 공통:** 시니어 설계 **초안** → 시니어 기획 **설계 검수** → (보완 필요 시 질문·설계 수정·재검수) → 다음 단계.
 
@@ -98,12 +99,12 @@ flowchart TB
 
 ### 0-2. Phase 6단계 + 전문 에이전트 (Large)
 
-Large Phase 안에서 **건너뛰지 않는** 순서. Small/Medium은 §0-1 크기 표를 따른다. 사람은 **꼭 필요한 승인 지점**에서만 **채팅 선택**(또는 번호)을 하고, 나머지 단계는 AI가 묻지 않고 이어서 진행한다.
+Large Phase 안에서 **건너뛰지 않는** 순서. 새 제품의 Phase 1은 킥오프(K2 설계·K3 문서·K4 상세 계획)가 앞의 세 단계를 대신한다. Small/Medium은 §0-1 크기 표를 따른다. 사람은 **꼭 필요한 승인 지점**에서만 **채팅 선택**(또는 번호)을 하고, 나머지 단계는 AI가 묻지 않고 이어서 진행한다.
 
 | 사람이 승인하는 곳 | 자동으로 넘어가는 곳 |
 |---|---|
-| K2 전체 설계(개발 언어 포함) · K4 전체 계획 | K1 이해 요약 → K2, K3 docs → K4 |
-| Phase 상세 Plan (코드 쓰기 직전) | Explore → Document → Plan |
+| K2 전체 설계(개발 언어 포함) · K4 전체 계획과 Phase 1 상세(1회로) | K1 이해 요약 → K2, K3 docs → K4 |
+| Phase 2부터 상세 Plan (코드 쓰기 직전) | Phase 2부터 Explore → Document → Plan |
 | Review 뒤 사람 확인 1회 (통과 → 커밋 → “다음”) | Implement → Verify → Review, 다음 Phase Explore → Plan |
 
 자동 구간에서도 보완 질문, 범위·크기 변경, 풀리지 않는 보안 보류·테스트 실패가 있으면 멈추고 묻는다. 원문: `delivery-phase` § 사람 승인 지점.
@@ -574,7 +575,7 @@ AI는 킥오프를 시작할 때 이 안내를 먼저 보여 준 뒤, 질문을 
 | K1 질문·이해 | 지금까지 이해한 흐름 (사람 → 하는 일 → 결과). 미정은 “미정” 노드 |
 | K2 전체 설계 | 저니 또는 시스템 (누가 → 무엇 → 어디) |
 | K3 문서화 | K2와 **같은** 그림 |
-| K4 Phase Plan | Phase 1→N |
+| K4 전체 계획 + Phase 1 상세 | Phase 1→N |
 | Explore | 이 Phase 이해·영향 |
 | Document | 문서에 넣은 그림 (Explore와 같거나 변경분) |
 | Plan | **이 Phase** 작업 순서 |
@@ -618,9 +619,11 @@ AI는 먼저 §3-0 시작 가이드를 보여 준 뒤, **이해한 내용과 가
 같은 그림(채팅 안)과 **지금 볼 곳**의 `docs/product.md`, `docs/architecture.md` 등을 에디터에서 연다.  
 합의한 설계를 옮겨 적는 단계라 승인을 받지 않고 바로 K4로 간다. 고칠 점은 K4 메뉴에서 함께 말한다.
 
-### 3-4. Phase Plan 검토 후 채팅에서 선택 (K4)
+### 3-4. 전체 계획과 Phase 1 상세를 보고 채팅에서 선택 (K4)
 
-1. 채팅 안의 **Phase 한눈 그림**(1→N)과 **지금 볼 곳**의 Plan 파일(`.cursor/plans/<이름>.md`)을 에디터에서 연다  
+한 번 승인하면 Phase 1 구현까지 이어진다. 다음 Phase는 그때 상세 계획을 따로 승인한다.
+
+1. 채팅 안의 **Phase 한눈 그림**(1→N)과 **지금 볼 곳**의 Plan 파일(`.cursor/plans/<이름>.md`, `<이름>-phase1.md`, 화면이 있으면 화면 스펙)을 에디터에서 연다. 바쁘면 맨 위 `요약`만 읽어도 된다  
 2. AI가 내는 **선택 UI**에서 고른다  
    - **버튼 카드**가 보이면 해당 항목을 클릭  
    - 텍스트 번호만 보이면 `1` / `2` / `3`  
@@ -789,24 +792,24 @@ Phase가 여러 개면 2번째부터는 상세 계획을 따로 승인한다. �
 채팅 안의 한눈 그림 + **지금 볼 곳**(에디터에서 `.cursor/plans/…-design.md` 열기).  
 AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 <실제-경로> 를 연 뒤 어떻게 할까요?`
 
-1. 추천 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체 계획 초안까지 진행해 주세요  
-   → `approve-design` → 문서화 → `kickoff phase_plan` → Phase Plan 초안  
-2. 대안 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체 계획 초안까지 진행해 주세요  
+1. 추천 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체·1단계 계획까지 진행해 주세요  
+   → `approve-design` → 문서화 → `kickoff phase_plan` → 전체 계획과 Phase 1 상세 초안  
+2. 대안 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체·1단계 계획까지 진행해 주세요  
 3. 설계 내용을 수정해 주세요 (문서화는 아직 하지 않음)  
 4. 지금은 보류할게요  
 
 K3 docs 문서화 뒤에는 메뉴가 없다. 바로 K4로 이어진다.
 
-**② 킥오프 K4 — 전체 개발 계획(Draft)을 받은 뒤**
+**② 킥오프 K4 — 전체 계획과 Phase 1 상세(Draft)를 받은 뒤**
 
-1. 이 전체 계획을 승인하고, Phase 1 상세 계획(Plan)까지 진행해 주세요  
-   → `approve-plan` → Explore → Document → Plan에서 멈춤 (`on`과 묶지 않음)  
+1. 전체 계획과 1단계 상세 계획을 승인하고, 1단계를 만들어 주세요  
+   → `approve-plan` → `advance document` → `advance plan` → `phase-ui true|false` → `approve-plan-body` → (UI면) `approve-design-spec` → `advance implement` → **`senior-dev`** (`on`과 묶지 않음)  
 2. 계획 내용을 수정해 주세요 (지금은 승인하지 않음)  
 3. 지금은 보류할게요. 나중에 이어갈게요  
 
-Explore·Document 뒤에도 메뉴가 없다. PM 설계 검수가 `설계 충분`이면 Plan까지 이어지고, `보완 필요`면 질문 하나를 먼저 한다.
+Phase 2부터 Explore·Document 뒤에도 메뉴가 없다. PM 설계 검수가 `설계 충분`이면 Plan까지 이어지고, `보완 필요`면 질문 하나를 먼저 한다.
 
-**③ 이 Phase의 상세 구현 계획(Plan)을 받은 뒤**
+**③ Phase 2부터: 이 Phase의 상세 구현 계획(Plan)을 받은 뒤**
 
 채팅 안의 **이 Phase 한눈 그림**과 **지금 볼 곳**의 Plan 파일을 에디터에서 연다.  
 `역할: 시니어 기획` (+ UI면 `역할: 시니어 디자인` 시각 스펙)이 있어야 한다.  
@@ -963,7 +966,7 @@ Verify는 `senior-qa` ∥ `senior-security` **병렬**, 보안 **1회** (보류�
 
 - “로그인/결제 전부 만들어줘”만으로 전 Phase 한 번에 구현 시키기  
 - 질문·전체 설계 합의 없이 바로 Phase Plan  
-- 승인 지점(설계·전체 계획·상세 Plan·Review 뒤 사람 확인)을 **선택/승인 없이** 통과  
+- 승인 지점(설계·전체 계획과 Phase 1 상세·이후 상세 Plan·Review 뒤 사람 확인)을 **선택/승인 없이** 통과  
 - 사용자 테스트 없이 다음 Phase로 넘어가기  
 - AI에게 `gate.json`을 **직접** 고치게 하기  
 - `.env` 실제 값을 채팅에 붙이기  

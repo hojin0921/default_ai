@@ -2231,6 +2231,138 @@ def _run_code_path_normalize_tests() -> None:
     print("PASS code path normalization (.., symlink, case)")
 
 
+def _check_scratch_and_heredocs(root: Path) -> None:
+    """Premise checks in a temp folder and document edits are free; ways back are not."""
+    # Literal heredoc bodies: Markdown backticks are text, code that starts processes is not.
+    body = "p='docs/README.md'\ns=open(p).read().replace(\"| `a` |\",\"| `b` |\")\nopen(p,'w').write(s)\n"
+    assert not shell_disables_gate(f"python3 - <<'EOF'\n{body}EOF", root)
+    for cmd in (
+        f"python3 - <<EOF\n{body}EOF",
+        "bash <<'EOF'\nrm -rf `echo scripts`\nEOF",
+        "python3 - <<'EOF'\nimport os\nos.system(\"rm -rf `echo scripts`\")\nopen('a','w')\nEOF",
+        "cat > /tmp/a <<EOF\n`rm -rf scripts`\nEOF",
+        "cat > /tmp/a <<EOF\n'`rm -rf scripts`'\nEOF",
+        "python3 - <<'EOF'\nopen('scripts/lib/phase_gate.py','w').write('`x`')\nEOF",
+        "node - <<'EOF'\nrequire(\"fs\").writeFileSync(`scripts/gate.sh`, \"x\")\nEOF",
+        # A `<<'X'` that is not a heredoc must not hide the lines after it.
+        "echo \"<<'X'\"\nrm -rf $(cat list)\nX",
+        "echo a # <<'X'\nrm -rf $(cat list)\nX",
+        "echo \\<<'X'\nrm -rf $(cat list)\nX",
+        "cat <<'X'Y\nXY\nrm -rf $(cat list)\nX",
+        "cat <<'X' \\\n > $(./f)/a\nb\nX",
+    ):
+        assert shell_disables_gate(cmd, root), cmd
+    if os.name == "nt":
+        return
+    base = tempfile.mkdtemp(prefix="gate-scratch-", dir="/tmp")
+    try:
+        for cmd in (
+            f"D={base}/p; mkdir -p $D && cd $D && printf 'a' > x.py",
+            f"D={base}/p; rm -rf $D; mkdir -p \"${{D}}/src\"",
+            f"cd {base} && cat > src/a.py <<'EOF'\nx = '../~'\nEOF",
+            f"S={base}/qa; mkdir -p $S && DB=$S/qa.db; .venv/bin/python -V; rm -f $S/qa.db",
+            f"mkdir -p {base}/p/src && cd {base}/p && python3 -m venv .venv && touch src/a.py",
+            # The documented shape: the folder exists, then `cd` first.
+            f"cd {base} && python3 -m venv .venv >/dev/null; cat > t.py <<'EOF'\nx = {{}}\nx.get('a')\nEOF\n"
+            ".venv/bin/python t.py; lsof -nP -iTCP:5000 | tail -2; echo done",
+        ):
+            assert not shell_disables_gate(cmd, root), cmd
+            assert not shell_writes_code(cmd, root), cmd
+        for cmd in (
+            f"D={base} true; rm -rf ${{D}}scripts",
+            f"false && D={base}; rm -rf ${{D}}scripts",
+            f"D={base}; D=scripts; rm -rf $D",
+            f"D={base}; read D < f; rm -rf $D",
+            f"D={base}; rm -rf $D/../..{root}/scripts",
+            f"D={base}; bash -c 'rm -rf ${{D}}scripts'",
+            f"cd {base} && rm -rf {root}/scripts",
+            f"cd {base}; rm -rf scripts",
+            # The variable no longer holds the literal, or is not the shell's.
+            f"D={base}/scripts; IFS=/; rm -rf $D",
+            f"PWD={base}; cd scripts; rm -rf $PWD/lib",
+            f"_={base}; : scripts; rm -rf $_",
+            f"REPLY={base}; read <<< scripts; rm -rf $REPLY",
+            f"D={base}; read {{C..E}} <<< 'a scripts b'; rm -rf $D",
+            f"D={base}; . /tmp/env; rm -rf $D",
+            f"D={base}; export D=scripts; rm -rf $D",
+            f"D={base} && ls & rm -rf s*$D",
+            f"D={base}; echo \"$(ls \"'\")\"; . /tmp/env; echo \"'\"; echo '\"'; echo \\'; rm -rf $D",
+            f"D={base}/scripts; export I''FS=/; rm -rf $D",
+            f"DD={base}; printf \"-v\" D''D scripts; rm -rf $DD",
+            f"VIRTUAL_ENV={base}; source .venv/bin/activate; rm -rf $VIRTUAL_ENV/../scripts",
+            f"D={base}\n# it's\nread {{C..E}} <<< \"a scripts b\"\n# it's\nrm -rf $D",
+            "cat <<'EOF' | env -Sbash\ncp /tmp/x $(echo scripts)/gate.sh\nEOF",
+            f"D={base}; perl -e '$D = \"scr\".\"ipts\"; unlink \"$D/gate.sh\"'",
+            # The quoted body is run after all.
+            *(shape.format(b=f"<<'EOF'\ncp /tmp/x $(echo scripts)/gate.sh\nEOF") for shape in (
+                "cat > /tmp/go {b}\nchmod +x /tmp/go; /tmp/go",
+                "cat > /tmp/go {b}\n. /tmp/go",
+                "cat > /tmp/go {b}\nBASH_ENV=/tmp/go bash -c ls",
+                "cat > /tmp/ls {b}\n/tmp/ls",
+                "cat > /tmp/ls {b}\nPATH=/tmp:/bin; ls",
+                "cat > .venv/bin/python {b}\n.venv/bin/python",
+                "cat > .venv/bi?/pip {b}\n.venv/bin/pip",
+                "cat() {{ . /dev/stdin; }}\ncat {b}",
+            )),
+            "cat <<'EOF' | $SHELL\ncp /tmp/x $(echo scripts)/gate.sh\nEOF",
+            "cat $[1 <<\"X\" ]\ncp /tmp/x $(./f)/gate.sh\nX",
+        ):
+            assert shell_disables_gate(cmd, root), cmd
+        for cmd in (
+            f"cd {base}/missing; echo a > src/a.py",
+            f"(cd {base}); echo a > src/a.py",
+            f"cd {base} | cat; echo a > src/a.py",
+            f"cd {base} & echo a > src/a.py",
+            f"cd {base}; cd -; echo a > src/a.py",
+            f"cd {base}; popd; echo a > src/a.py",
+            f"cd {base} && builtin cd {root}; echo a > src/a.py",
+            f"cd {base} && eval 'cd {root}'; echo a > src/a.py",
+            f"cd {base} && C=cd; $C /x; echo a > src/a.py",
+            f"cd {base} && c''d -; echo a > src/a.py",
+            f"cd {base} && echo \"<<'X'\"\ncd {root}\necho a > src/a.py\nX",
+            f"cd {base} && . ./back; echo a > src/a.py",
+            f"cd {base} && git -C {root} checkout -- src/a.py",
+            f"cd {base} && echo a > {root}/src/a.py",
+            f"cd {base} && echo a > ../..{root}/src/a.py",
+            f"cd {base} && bash <<'EOF'\ncd {root}\necho a > src/a.py\nEOF",
+            f"cd {base} && python3 -c \"import os; os.chdir('{root}'); open('src/a.py','w').write('x')\"",
+            f"echo a > src/a.py; cd {base}",
+            "cd /usr/lib; echo a > src/a.py",
+            f"mkdir -p {base}/new; cd {base}/new; echo a > src/a.py",  # the cd may fail
+            f"mkdir -p {base}/new && cd {base}/new && ls; echo a > src/a.py",
+            f"cd {base}; c\\d -; echo a > src/a.py",
+            f"cd {base}; C=c; $C\"d\" -; echo a > src/a.py",
+            f"cd {base}\npython3 - <<'EOF'\nfrom pathlib import Path\nr = Path('{root.parent}') / 'x'\n(r / 'src/a.py').write_text('x')\nEOF",
+            f"cd {base}\ncat > go <<'EOF'\nbuiltin cd {root}\necho a > src/a.py\nEOF\nchmod +x go; ./go; touch src/a.py",
+            f"cd {base}; ln -s /x d; echo a > src/a.py",
+            f"cd {base} && flask run & sleep 1; echo a > src/a.py",
+            f"cd {base}\n# it's\nc\\d -\n# it's\necho a > src/a.py",
+            f"cd {base} && curl -s h --output-dir /x -o src/a.py",
+            f"cd {base} && mv /tmp/l src && echo a > src/a.py",
+        ):
+            assert shell_writes_code(cmd, root), cmd
+        # Both block messages say how to write the same check so that it passes.
+        from lib.gate_hook import _shell_reason
+
+        gate = dict(DEFAULT_GATE, enabled=True, step="explore")
+        for cmd, hint, fixed in (
+            (f"S={base}; export X=$S/a; rm -rf $S", "write the /tmp/... path out in full",
+             f"export X={base}/a; rm -rf {base}"),
+            (f"mkdir -p {base}/n && cd {base}/n && ls; echo a > t.py", "as its own command first",
+             f"cd {base} && ls; echo a > t.py"),
+        ):
+            assert hint in (_shell_reason(cmd, gate, root, str(root)) or ""), cmd
+            assert _shell_reason(fixed, gate, root, str(root)) is None, fixed
+        os.symlink(root, f"{base}/link")
+        assert shell_writes_code(f"cd {base}/link && echo a > src/a.py", root)
+        os.symlink(root / "src", f"{base}/src")
+        assert shell_writes_code(f"cd {base} && echo a > src/a.py", root)
+        for cmd in ("rm -f */src/*.py", "touch ln*/src/a.py", "echo a > ln*/src/a.py"):
+            assert shell_writes_code(f"cd {base}; {cmd}", root), cmd
+    finally:
+        shutil.rmtree(base)
+
+
 def _run_blanket_tests(root: Path) -> None:
     """Security re-check 2, final: shapes denied outright while the gate is enabled
     (`$(...)` next to a write, same-command TOCTOU into the root, find -exec / xargs /
@@ -2372,6 +2504,7 @@ def _run_blanket_tests(root: Path) -> None:
     assert not substitution_next_to_write("rm scripts/gate.sh")
     assert shell_writes_code("T=$(mktemp -d); echo $(date) > src/a.ts", root)  # still needs a Plan
     assert not shell_writes_code("T=$(mktemp -d); echo x > $T/a.ts", root)
+    _check_scratch_and_heredocs(root)
     print("PASS shell (enabled): $(...)+write, same-command TOCTOU, find -exec/xargs writers, "
           "archive -P/-s/--transform, rsync lists denied; read-only uses allowed")
 

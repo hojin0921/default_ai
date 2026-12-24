@@ -97,6 +97,7 @@ def _shell_reason(
             ".cursor/hooks, .claude/settings*.json, ~/.claude/settings.json, anything under "
             "scripts/) or discards state (git stash, reset --hard, clean -x, "
             f"checkout/restore .). A human may run {gate_cli_hint()} off first."
+            + _variable_path_hint(command)
         )
     # can_commit first: the alias lookup in shell_is_git_commit runs git only when needed.
     if not can_commit(gate) and shell_is_git_commit(command, root):
@@ -115,9 +116,29 @@ def _shell_reason(
         hint = code_write_block_hint(gate)
         return (
             f"phase-gate: shell write to code path blocked ({code_path}). "
-            f"step={gate.get('step')}." + (f" Hint: {hint}" if hint else "")
+            f"step={gate.get('step')}." + (f" Hint: {hint}" if hint else "") + _scratch_hint(command)
         )
     return None
+
+
+def _variable_path_hint(command: str) -> str:
+    if "/tmp/" not in command or not re.search(r"=[\"']?(?:/private)?/tmp/", command):
+        return ""
+    return (
+        " Only meant to touch a temp folder? The hook cannot tell what the variable holds: "
+        "write the /tmp/... path out in full instead of $VAR and run it again."
+    )
+
+
+def _scratch_hint(command: str) -> str:
+    """How to write a premise check in a temp folder so that it is not taken for repo code."""
+    if "/tmp/" not in command:
+        return ""
+    return (
+        " Temp-folder check: run `mkdir -p /tmp/<dir>` as its own command first, then start with "
+        "`cd /tmp/<dir> && ...`; literal path, code in a file (cat > x.py <<'EOF'), no repo path, "
+        "no `..`, cp, mv, curl or export."
+    )
 
 
 def _path_reason(path: str, gate: dict[str, Any], root: Path) -> str | None:

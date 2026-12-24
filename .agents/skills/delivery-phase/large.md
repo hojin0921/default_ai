@@ -13,10 +13,10 @@ Work **only the current Phase** and **only the current step**. Do not start the 
 | K1 이해 요약 → 크기 확정·gate `on` → K2 | 자동 | 바로 이어지는 K2 설계에서 확인한다 |
 | **K2 전체 설계** (Stack 포함) | **필수** `approve-design` | 무엇을 무엇으로 만들지 정한다 |
 | K3 docs → K4 | 자동 (`kickoff phase_plan`) | 합의한 설계를 옮겨 적는 일이다 |
-| **K4 전체 Phase Plan** | **필수** `approve-plan` | 범위와 순서를 정한다 |
-| Explore → Document → Plan | 자동 (`advance document` → `advance plan`) | 코드를 바꾸지 않는다. Plan 승인 때 함께 본다 |
+| **K4 전체 계획 + Phase 1 상세 Plan** (UI면 디자인 스펙 포함) | **필수** (1회로) `approve-plan` … `advance implement` | 전체 계획만 따로 물으면 새로 정할 것이 거의 없다. 순서: `project-kickoff` § K4 |
+| Phase 2부터 Explore → Document → Plan | 자동 (`advance document` → `advance plan`) | 코드를 바꾸지 않는다. Plan 승인 때 함께 본다 |
 | **기존 앱 Large의 설계+계획** | **필수** (1회로 K2·K4·Phase 1 상세 Plan을 함께) | § 기존 앱 Large |
-| **Phase 상세 Plan** (UI면 디자인 스펙 포함) | **필수** `approve-plan-body` … | 코드를 쓰기 직전이다 |
+| **Phase 2부터 상세 Plan** (UI면 디자인 스펙 포함) | **필수** `approve-plan-body` … | 코드를 쓰기 직전이다 |
 | Implement → Verify → Review | 자동 (`advance verify` → `advance review`) | 사람이 보기 전에 AI가 찾을 수 있는 문제를 먼저 찾아 고친다 |
 | **사람 확인** (Review 뒤 1회) | **필수** `approve-verify` → `allow-commit` | 써 본 결과는 사람만 안다. Phase 마무리도 겸한다 |
 | 사람이 커밋 → 다음 Phase | 사람이 “다음”이라고 하면 `next-phase` | `next-phase`가 커밋을 다시 잠그므로 그 전에 사람이 커밋한다. 커밋할 변경이 없으면 멈추지 않는다 |
@@ -45,6 +45,10 @@ Work **only the current Phase** and **only the current step**. Do not start the 
 6. 이후는 Large와 같다: Implement → Verify → Review → 사람 확인 1회. Phase가 더 있으면 Phase 2부터 Explore → Document → 상세 Plan 승인을 거친다.
 
 운영 데이터에 migration을 직접 실행하지 않는다. 로컬·테스트 데이터로 확인하고, 운영 실행은 사람이 한다.
+
+### 새 제품의 Phase 1
+
+조사할 코드가 아직 없으므로 K2 설계와 검수가 Explore, K3 docs가 Document, K4에서 쓴 상세가 Plan이다. 같은 에이전트를 다시 띄워 되풀이하지 않는다. K4 승인 뒤 바로 Implement부터 한다. Phase 2부터는 6단계를 모두 거친다.
 
 ### Role map (launch this agent)
 
