@@ -29,13 +29,13 @@ The launched agent must meet that role skill’s **Quality bar**.
 
 Start every new product with K1, whatever its size. The size is fixed at the end of K1 (**크기 확정**): Large → K2–K4, small → **간이 킥오프**. Do **not** implement app code during kickoff.  
 Do **not** skip to K4. Do **not** write a Phase Plan during K1.  
-This Skill is for a **new product** only. If the repo already has app code, use `delivery-phase` (Large there = § 기존 앱 Large, no kickoff).
+This Skill is for a **new product** only. If the repo already has app code, use `delivery-phase` (Large there = `large.md` § 기존 앱 Large, no kickoff).
 
-**First K1 reply:** show a short friendly **시작 가이드** (`guide.md` §3-0). If they already described the product, use it—do not make them paste the template. Map the first prompt onto §3-0 fields. Skip a field only when the answer is **specific** (who, what done looks like, must-have cut, surface, data/auth, Out). Vague adjectives are holes. Then ask **exactly one** question for the first remaining hole (AskQuestion). If every §3-0 field is already specific, go to the 이해 요약 without extra questions. The 이해 요약 still restates every checklist item. Tone: kind, short, Korean.
+**First K1 reply:** show a short friendly **시작 가이드** (`guide.md` §3-0). If they already described the product, use it—do not make them paste the template. Map the first prompt onto §3-0 fields. Skip a field only when the answer is **specific** (who, what done looks like, must-have cut, surface, data/auth, Out). Vague adjectives are holes. Fill every hole with your own **assumption**, show them, and ask only the 2–3 that matter most (K1 Discover). If every §3-0 field is already specific, go to the 이해 요약 without extra questions. The 이해 요약 still restates every checklist item. Tone: kind, short, Korean.
 
 Human approval in kickoff is only at **K2** and **K4** (`delivery-phase` § 사람 승인 지점). K1 → K2 and K3 → K4 continue in the same turn without asking.  
 Decision UI at K2/K4 (and for K1 questions): prefer **`AskQuestion`** (or host equivalent); else numbered `1` / `2` / `3`.  
-**한 메시지에 질문 하나.** K1에서 확인 질문 6개를 한 번에 나열하지 않는다.  
+**K1은 한 메시지에 질문 2–3개까지.** 나머지는 가정으로 채워 보여 준다. K2·K4 승인은 질문 하나.  
 Do not run `approve-design` / `approve-plan` until they pick an option this turn.
 
 ### 한눈 그림 (같은 답변에 반드시)
@@ -82,13 +82,26 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Docume
 ### K1 Discover
 
 1. Start with the **시작 가이드** (`guide.md` §3-0 bullets). Optional short Explore of existing repo patterns; do not read all of `docs/`.
-2. Ask **one question per turn** with AskQuestion or host equivalent (or one numbered question if unavailable).  
-   - Do **not** paste a list titled “확인이 필요한 질문 (6개)” or similar. Never dump the checklist as one questionnaire.  
-   - Every question includes **「제안해」** (and **「잘 모르겠음」** when useful).  
-   - Skip a topic if the first prompt or `guide.md` §3-0 already answered it **specifically** (not “편하게”, “그냥 웹”, “잘”, “대충”). Ask only empty or vague fields. Skipping a question does **not** drop that checklist item.
-   - After each answer: one line of what you now assume, then the **next single** remaining hole.  
-   - **Follow-up (required when thin):** if the answer is vague, adjective-only, or “다 / 모두 / 잘 됐으면”, ask **one deeper question on the same topic** before moving on. Max **two** follow-ups per topic, then propose a default and continue.  
-   - **Cover this checklist** (order may follow the last answer; do not skip a remaining hole to rush K2):
+2. **가정 먼저, 질문은 나중.** The first reply fills **every** hole in the checklist with a concrete assumption, then asks only what matters:
+
+   ```
+   ## 이렇게 이해했어요 (틀린 것만 말씀해 주세요)
+   - 누가: …
+   - 꼭 필요한 기능: …
+   - 저장하는 것: … (가정)
+   - 지금은 안 만드는 것: … (가정)
+
+   ## 이것만 정해 주세요
+   1. <질문> — 가) <추천> (추천: 이유) / 나) … / 다) …
+   2. <질문> — 가) … / 나) …
+   “추천대로”라고만 하셔도 됩니다.
+   ```
+   - **Ask** only when a wrong guess would change what gets built or is hard to undo: who uses it, must-have cut, login and whose data is visible to whom, money or outside services, platform. **Assume** the rest (empty/error states, tone, small limits) and mark it `(가정)`.
+   - **2–3 questions per message**, never more than 3. Put the recommended answer first with a short reason. Use AskQuestion with several questions when the host allows it; else the numbered form above. Never paste a list titled “확인이 필요한 질문 (6개)”.
+   - Usually **one or two rounds**, at most **three**. Later rounds hold only new holes that the answers opened. If nothing important is open, ask nothing and go to the 이해 요약.
+   - **Follow-up:** a vague answer to an important question (“다 / 모두 / 잘 됐으면”) gets **one** deeper question on the same topic inside the next round, then a stated default.
+   - “추천대로”, “알아서” = every open question takes the recommended answer. It is not approval of the design.
+   - **Cover this checklist** (each item ends as an answer or a stated assumption; none is dropped):
      1. Who it is for (concrete user, not “everyone”)
      2. Primary job / success (what they do → what “done” looks like)
      3. Must-have now vs later (cut)
@@ -98,15 +111,14 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Docume
      7. Login / stored data / none (what is saved, who can see it)
      8. Constraints (deadline, **platform** — web/iOS/Android/CLI/API-only/deploy, must-not) and **Out** (explicitly not building)
      9. Only if it is a game: win/lose and what is fun. Only if visual tone is still unknown and there is UI: look-and-feel in one question (not a brand book)
-   - Question count follows remaining holes. A full first prompt may need **0–4** questions; a thin prompt may need more. Cap **16** including follow-ups. Do not pad to a target count.
    - Do **not** ask frontend/backend/DB languages here. They are proposed with the design at **K2** (간이 킥오프: in the plan) — `delivery-phase` § Stack 결정. If they already named a stack, record it. Do ask what decides it when it is still a hole: platform, deploy target, cost limit, languages the human can maintain.  
 3. Do **not** write `.cursor/plans/` Phase Plan, `docs/` body, or `src/`.
-4. Go to the 이해 요약 only when every checklist item has a specific answer **or** a stated default. Do not end K1 after 4–7 broad questions if holes remain. Do not treat a short question round as permission to leave a hole.  
-   Then summarize **every** checklist item (구체 답 또는 명시한 기본값), then the **한눈 그림 블록** (Mermaid + 글 흐름) in this reply, then **크기 확정** below and continue in the same turn without asking. The human corrects a wrong understanding at the next choice. Mark every stated default as `(기본값)` so it is easy to spot.
+4. Go to the 이해 요약 only when every checklist item has a specific answer **or** a stated default. A short question round is no permission to leave a hole.  
+   Then summarize **every** checklist item (구체 답 또는 `(가정)`), then the **한눈 그림 블록** (Mermaid + 글 흐름) in this reply, then **크기 확정** below and continue in the same turn without asking. The human corrects a wrong understanding at the next choice. Mark every stated default as `(가정)` so it is easy to spot.
 
    **“나머지는 네 제안대로 정하고 진행해줘”** in K1 = every remaining hole gets a stated default. It is **not** approval of a plan or design the human has not seen: finish the 이해 요약 and 크기 확정, then still stop at the 간이 킥오프 plan or K2.
 
-   If still ambiguous after the cap or ~2 “제안해” loops on the same hole, state defaults for the rest and proceed to K2.
+   If something is still ambiguous after three rounds, state defaults for the rest and proceed.
 
 ### 크기 확정 (K1 직후, 같은 턴)
 

@@ -40,24 +40,12 @@
 | `senior-qa` | 시니어 QA | 검증·회귀·User Test Guide·리스크 | 테스트 계획, UTG, 버그 리포트 |
 | `senior-security` | 시니어 보안 | 코드 취약점·secrets·auth·민감 데이터 | 보안 점검 결과 (findings + verdict) |
 
-### Delivery 6단계 ↔ 띄울 에이전트
-
-| 단계 | 전문 에이전트 |
-|------|----------------|
-| 1 Explore | 설계 → **기획(설계 검수)** |
-| 2 Document | 설계 또는 기획 (문서 성격) |
-| 3 Plan | 기획 → (UI면) 디자인 |
-| 4 Implement | 개발 (디자인 스펙 준수) |
-| 5 Verify | QA ∥ (코드 Phase) 보안 1차 병렬 → (Large) 1차→최종 재점검 · (Medium) 1회 |
-| 6 Review | QA → 설계 → (마지막 Phase) 보안 |
-
-킥오프: K1 **기획**, K2 **설계(Stack 추천·대안 포함) → 기획(설계 검수) → (UI면) 디자인**, K3 **기획 → 설계**, K4 **기획 → 설계**.  
-오케스트레이터 응답에 지금 단계·띄운 에이전트를 밝힌다. 전문 에이전트는 `역할: 시니어 ○○`과 해당 Skill **Quality bar**를 충족한다.
+단계별로 띄우는 에이전트: [`guide.md`](../../guide.md) §2-2.
 
 ### 명시 호출 우선
 
 사용자가 “시니어 QA로만 …”, “시니어 디자인 관점으로 …”처럼 **역할을 지정**하면 오케스트레이터는 **그 전문 에이전트만** 띄운다.  
-지정이 없으면 위 표 / 킥오프 매핑을 쓴다 (Large 기준. Small·Medium의 에이전트 구성은 `delivery-phase` § Task size). 역할 명시 호출 규칙은 Small·Medium에도 동일.  
+지정이 없으면 단계별 표([`guide.md`](../../guide.md) §2-2)와 `project-kickoff`의 역할 매핑을 쓴다 (Large 기준. Small·Medium의 에이전트 구성은 `delivery-phase` § Task size). 역할 명시 호출 규칙은 Small·Medium에도 동일.  
 사람용 예시·FAQ: [`guide.md`](../../guide.md) §2-3 (프로토콜 파일은 Implement에서 맞춤).
 
 목록·트리거: `.cursor/skills/README.md`.
@@ -74,23 +62,7 @@
 
 ## 표준 흐름
 
-```
-킥오프:
-  K1 질문 라운드 → K2 전체 설계 초안·합의 → K3 docs 문서화
-  → K4 Phase Plan Draft → Human Review
-  → Phase N:
-      1 Explore → 2 Document → 3 Plan → (승인)
-      → 4 Implement → 5 Verify(+User Test Guide + senior-security Phase diff) → 6 Review
-      → (마지막 Phase Review: senior-security branch 전체) → Human Verify
-  → 다음 Phase …
-```
-
-| 크기 | 흐름 |
-|------|------|
-| Small | Implement → Verify (spawn 없음, 민감 변경 시 보안 1회) |
-| Medium (없던 기능 추가) | Explore → 짧은 Plan → 승인 → Implement → Verify (보안 1회, Review 없음). 작은 새 제품의 간이 킥오프 포함 |
-| Large / 킥오프 (새 제품) | K1–K4 후 Phase Plan 승인, **Phase마다 6단계** |
-| 기존 앱 Large (스키마·로그인·아키텍처 변경, 여러 Phase) | 영향 조사 → 설계+계획 한 파일 승인 1회 → 구현 → Verify → Review → 사람 확인 1회 |
+크기별 흐름과 그림: [`guide.md`](../../guide.md) §0. 기준의 원본은 `delivery-phase` Skill이다.
 
 ### Phase 0 vs Delivery Phase vs 킥오프
 
@@ -115,83 +87,7 @@
 
 버튼 UI가 안 보이면 Agent 모델을 Composer / Claude / GPT 등으로 바꾸거나, 번호 `1`/`2`/`3`으로 고른다.
 
-### 채팅 메뉴 예 (한글 · AskQuestion 라벨 / 번호 공통)
-
-**K1 질문**
-
-한 메시지에 질문 **하나**. 「제안해」 옵션. 답을 받은 뒤 다음 질문. 목록 덤프 금지.  
-첫 프롬프트·§3-0에 **구체적으로** 나온 칸은 건너뛴다. 빈·흐린 칸만 묻는다. 흐린 답은 같은 주제로 후속(최대 2). 체크리스트(누구 / 성공 / 지금·나중 / 화면 / 빈·에러 / 데이터 / Out)를 메운 뒤에만 이해 요약.  
-프론트·백·DB 언어는 여기가 아니라 **K2 설계**에서 추천·대안 조합으로 고른다.
-
-**K1 이해 요약 후:** 메뉴 없음. 요약과 한눈 그림을 보여 주고 바로 K2 설계 초안으로 간다. 틀린 이해는 K2 메뉴에서 고친다.
-
-**K2 전체 설계 초안 후**
-
-채팅 안 한눈 그림 + **지금 볼 곳** (에디터에서 `.cursor/plans/<이름>-design.md` 열기, Cursor는 `Cmd+P`).  
-AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 .cursor/plans/<이름>-design.md 를 연 뒤 어떻게 할까요?`
-
-1. 추천 조합(<이름>)으로 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요 (`approve-design`)  
-2. 대안 조합(<이름>)으로 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요 (`approve-design`)  
-3. 설계 내용을 수정해 주세요 (문서화는 아직 하지 않음)  
-4. 지금은 보류할게요  
-
-**K3 docs 문서화 후:** 메뉴 없음. 쓴 문서 경로를 알리고 바로 K4로 간다 (`kickoff phase_plan`).
-
-**K4 전체 개발 계획(Draft) 후**
-
-채팅 **안**의 **Phase 한눈 그림**과 **지금 볼 곳** (`.cursor/plans/<이름>.md`, Cursor `Cmd+P`).  
-AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 .cursor/plans/<이름>.md 를 연 뒤 어떻게 할까요?`
-
-1. 이 전체 계획을 승인하고, Phase 1 상세 계획(Plan)까지 진행해 주세요 (`approve-plan`)  
-2. 계획 내용을 수정해 주세요 (지금은 승인하지 않음)  
-3. 지금은 보류할게요. 나중에 이어갈게요  
-
-**이 Phase 상세 구현 계획 후**
-
-채팅 **안**의 **이 Phase 한눈 그림**과 **지금 볼 곳**.  
-AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 <Plan 경로> 를 연 뒤 어떻게 할까요?`
-
-1. 이 상세 계획을 승인하고, 이제 구현해 주세요 (`advance implement`)  
-   **UI Phase:** human 승인 시 `approve-plan-body` → `approve-design-spec` → `advance implement` (순서). Plan에 `역할: 시니어 디자인` 시각 스펙 없으면 승인·implement 금지.  
-2. 상세 계획을 수정해 주세요 (구현은 아직 하지 않음)  
-3. 지금은 보류할게요  
-
-**검증(Verify) 후:** 메뉴 없음. QA와 보안 점검을 통과하면 바로 Review로 간다. Small/Medium은 Review가 없으므로 여기서 직접 확인 가이드와 아래 메뉴를 낸다.
-
-**리뷰(Review) 후 — 사람 확인 (Phase에서 한 번)**
-
-채팅에 Verify·Review 결과 요약과 보안 점검 결과, **직접 확인 가이드**(실행 / 확인 / 기대 / 실패 시)를 먼저 넣는다.
-마지막 Phase면 **실행 가이드**(준비 / 실행 / 접속)와 **역할 기여**(역할 / 만든 것 / 어떻게 쓰이는지)를 직접 확인 가이드 앞에 넣는다.
-AskQuestion: `Phase <번호>을 직접 플레이해 보신 결과는 어떤가요?` (Small/Medium은 Phase가 없으므로 `직접 써 보신 결과는 어떤가요?`)
-(화면이 없으면 `직접 확인해 보신 결과는 어떤가요?`)
-
-메뉴 라벨에 커밋을 넣지 않는다. `git commit`은 사람이 직접 한다.
-
-1. 직접 확인해 보니 통과예요. 이 Phase를 마무리해 주세요
-2. 아직 문제 있어요. 같은 Phase에서 고쳐 주세요 (같은 메시지에 수정 내용을 이어서 적어도 됨)
-3. 지금은 보류할게요
-
-1번 → `approve-verify` → `allow-commit`(잠금만) → 멈춤. 사람이 커밋하고 “다음”이라고 하면 `next-phase` → 다음 Phase 상세 Plan까지 진행한다. 커밋하지 않은 변경이 있으면 `next-phase`가 멈추고 목록을 보여 준다. 마지막 Phase는 커밋한 뒤 “끝”이라고 하면 게이트를 끄고 마친다.
-2번 → `advance implement` → 고치고 Verify·Review를 다시 한 뒤 이 메뉴를 다시 낸다.
-
-메뉴에서 수정을 고를 때는 선택 후(또는 번호 `2`와 함께) 수정 프롬프트를 적는다. 수정 후 AI는 선택 UI를 다시 낸다.
-
-### 동등 터미널
-
-| 상황 | 명령 |
-|------|------|
-| Large 시작·리셋 (설계 미합의. 킥오프 K1 끝에 AI가 실행) | `./scripts/gate.sh on` |
-| 전체 설계 합의 | `./scripts/gate.sh approve-design` |
-| Phase Plan 단계로 | `./scripts/gate.sh kickoff phase_plan` |
-| 전체 Plan 승인 (`design_approved` 필요) | `./scripts/gate.sh approve-plan` |
-| 단계 전진 | `./scripts/gate.sh advance implement` (등) |
-| 상세 Plan 승인 (step `plan`) | `./scripts/gate.sh approve-plan-body` |
-| 사람 확인 통과 (step `review`) | `./scripts/gate.sh approve-verify` |
-| 커밋 잠금 해제 (채팅 메뉴 라벨 없음) | `./scripts/gate.sh allow-commit` |
-| 다음 Phase | `./scripts/gate.sh next-phase` (+ `.cursor/handoff.md`, Deeplink) |
-| handoff 재생성 | `./scripts/gate.sh handoff` |
-| Deeplink | `./scripts/gate.sh handoff-url` |
-| Small로 해제 | `./scripts/gate.sh off` |
+메뉴 문구와 같은 뜻의 터미널 명령: [`guide.md`](../../guide.md) §4.
 
 강제 검사 원천은 Plan Status가 아니라 `.git/phase-gate.json` 미러다. `.cursor/gate.json`은 보기용·git 미추적. 게이트 on 동안 게이트 도구 파일 수정 금지 → `gate.sh off` 후.
 
@@ -326,7 +222,7 @@ docs 초안 + README 개요. 필요 시 전용 rules.
 - 마지막 Phase인데 역할 기여(누가 무엇을) 없이 마무리
 - 시니어 역할인데 Quality bar를 무시하고 형용사·한 줄 요약으로 단계를 끝냄
 - 설계·기획 단계(K1–K4, Explore/Document/Plan)인데 한눈 그림 없이 승인·다음을 요청
-- K1에서 질문 여러 개를 한 메시지에 나열
+- K1에서 가정 없이 질문만 길게 나열 (한 번에 2–3개까지)
 - 한눈 그림을 보라고 하면서 그 답변에 Mermaid(또는 글 흐름)를 안 그림
 - 테스트 삭제로 통과
 - `.env` 실제 값을 채팅에 첨부

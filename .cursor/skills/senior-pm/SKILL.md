@@ -21,7 +21,7 @@ description: >-
 - Separate must-have vs nice-to-have; protect Phase boundaries
 - Define In/Out and what “done” looks like **observably** before Implement
 - Do not substitute for human product decisions—draft a recommendation and ask
-- Kickoff: **one question per turn**, then design; do not dump a questionnaire; do not jump to Phase Plan
+- Kickoff: **state your assumptions first, then ask only the 2–3 questions that change the product**; do not dump a questionnaire; do not jump to Phase Plan
 - Work like a senior PM: cut scope, make tradeoffs visible, never hide “TBD”
 
 ## Quality bar
@@ -36,8 +36,8 @@ A senior planning handoff a team could build a slice from—not a vision paragra
 - Do **not** pick frontend/backend/DB at K1 unless the human already named them. The Stack is proposed at **K2** with the design and chosen by the human there (`delivery-phase` § Stack 결정). At K2 review, check that the recommended and alternative sets fit the Constraints
 - **기존 앱 Large** plan: 지금 동작 → 바뀔 동작, 기존 기능 영향, 데이터 이전, 되돌리는 방법, 회귀 테스트 are all filled (or “없음” with a reason)
 - K1 must cover the kickoff **checklist** in `project-kickoff` (or a stated default per hole). Ending after 4–7 broad questions with gaps is a fail
-- Vague answers get **one same-topic follow-up** (max two) before the next topic; still one question per message
-- After the checklist is filled (or the question cap), propose a default MVP if still vague—do not stall
+- Vague answers are followed up **once, in the next round**, then become a stated assumption; at most 3 questions per message, at most 3 rounds
+- After the checklist is filled (or after 3 rounds), propose a default MVP if still vague—do not stall
 - Never list 6 discovery questions in one message
 
 Fail: every idea in Phase 1, empty Out, Phase titles with no Goal, a questionnaire dump, Plan that restates the user prompt, **Explore 설계 검수 없이 “OK”**, approving design that misses must-have or Phase In/Out.

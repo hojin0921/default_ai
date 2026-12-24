@@ -26,7 +26,7 @@
 ## Agent workflow
 
 - **설계 (`senior-architect`):** K2/K3·Explore에서 threat model·auth/PII **설계** 수준
-- **보안 (`senior-security`):** Verify·마지막 Review — **1차 → (통과면 최종 재점검 | 보류면 재점검 후 최종 재점검)** (A/B 경로). 1차 통과 뒤 2차 확인 스캔은 하지 않는다. **최종 재점검**은 같은 범위를 처음부터 다시 스캔하며, 1차 표를 복사해 끝내지 않는다. **Review·`approve-verify`·Human Verify는 최종 재점검 `통과` 후만**
+- **보안 (`senior-security`):** Verify에서 Phase diff, 마지막 Review에서 branch 전체를 본다. 일반 변경은 1회, 민감 변경(로그인·권한, 결제, 개인정보, secret, 파일 업로드 등)은 2회. 통과한 뒤 코드가 바뀌면 다시 본다. **필요한 점검이 모두 `통과`한 뒤에만** 사람 확인으로 간다. 기준과 생략 조건: `delivery-phase`의 `large.md` § Security review, 이유: `docs/decisions/004-lighter-rules.md`
 - 점검·수정·재점검마다 **`## 보안 점검 시작`** / **`## 보안 수정 시작`** / **`## 보안 점검 완료`** (차수 표기). 침묵 금지
 - Cursor에서는 `senior-security`가 필요 시 내장 `security-review` 서브에이전트를 보조로 쓸 수 있음. 사람에게 보이는 역할은 **시니어 보안**
 
