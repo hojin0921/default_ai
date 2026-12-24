@@ -88,9 +88,9 @@ Spawned specialists (`senior-*` agents) **must not** run mutating `gate.sh`. Onl
 
 **After K2 overall design Draft**
 
-1. 추천 조합(<이름>)으로 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요  
+1. 추천 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체 계획 초안까지 진행해 주세요  
    → `./scripts/gate.sh approve-design` → K3 docs → `./scripts/gate.sh kickoff phase_plan` → K4 Draft, then stop  
-2. 대안 조합(<이름>)으로 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요  
+2. 대안 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체 계획 초안까지 진행해 주세요  
    → 설계 파일의 Stack을 대안으로 바꾼 뒤 1과 같다  
 3. 설계 내용을 수정해 주세요 (문서화는 아직 하지 않음)  
 4. 지금은 보류할게요  

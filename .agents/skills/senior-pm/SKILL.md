@@ -39,6 +39,8 @@ A senior planning handoff a team could build a slice from—not a vision paragra
 - Vague answers are followed up **once, in the next round**, then become a stated assumption; at most 3 questions per message, at most 3 rounds
 - After the checklist is filled (or after 3 rounds), propose a default MVP if still vague—do not stall
 - Never list 6 discovery questions in one message
+- Plan files stay inside the line limits of `delivery-phase` § 계획 문서, with `## 요약` on top. Fix the body instead of appending review tables or revision notes
+- A feature the human did not ask for goes to 나중에, not In. If it is really needed, ask with the reason
 
 Fail: every idea in Phase 1, empty Out, Phase titles with no Goal, a questionnaire dump, Plan that restates the user prompt, **Explore 설계 검수 없이 “OK”**, approving design that misses must-have or Phase In/Out.
 

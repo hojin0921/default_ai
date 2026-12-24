@@ -43,19 +43,19 @@
 | 단계별 전문 역할 | `senior-architect` · `pm` · `design` · `dev` · `qa` · `security` (Quality bar) |
 
 - **Small:** 바로 구현하고 검증한다 (에이전트 없음, `senior-dev`·`senior-qa` 기준은 지킨다). 로그인·권한·secret·입력 처리·파일/셸·dependency·설정을 건드리면 `senior-security` 1회. 끝나면 직접 확인 가이드(실행·확인·기대)를 주고 결과 확인을 받는다 (`delivery-phase` § 결과 확인). 레이아웃·색·컴포넌트를 바꾸면 Medium.
-- **Medium:** 짧은 조사·계획 → 사람 승인 → 구현 → QA ∥ 보안 1회 → 결과 확인. 화면 1–2개·한 Phase·서버/로그인/스키마/외부 연동 없는 새 제품은 K1 뒤 **간이 킥오프**로 여기에 해당한다.
+- **Medium:** 짧은 조사·계획 → 사람 승인 → 구현 → QA ∥ 보안 1회 → 결과 확인. 화면 1–2개·서버/로그인/스키마/외부 연동 없는 새 제품은 K1 뒤 **간이 킥오프**로 여기에 해당한다. 최대 3단계로 나눠도 같고, 한 번에 한 단계씩 계획한다.
 - **Large:** 게이트를 켜고(Agent가 묻지 않고 `on`) 6단계(Explore→Document→Plan→Implement→Verify→Review)를 건너뛰지 않는다. **승인 전 구현 금지.** 사람 승인은 K2 설계 · K4 전체 계획 · Phase 상세 Plan · Review 뒤 사람 확인 1회뿐이고 (**기존 앱 Large**는 앞의 셋을 1회로), 나머지는 묻지 않고 이어간다.
 - 애매하면 한 단계 위. 속도를 위해 테스트·직접 확인·Quality bar를 낮추지 않는다. 작업 중 기준을 넘으면 멈추고 크기를 올릴지 묻는다.
 - **Stack(프론트·백·DB)은 설계·계획과 함께** 사람이 정한다. 미정이면 코드 금지. 알리지 않고 정하면 실패. 이미 앱 코드가 있으면 그 스택을 쓰고, 사람이 “네 제안대로”라고 맡기면 추천 조합으로 정해 한 줄로 알린다.
 - **전문 에이전트가 자기 산출물을 쓴다** (Medium·Large). 오케스트레이터가 대신 쓰지 않는다. 사용자가 역할을 지정하면 그 에이전트만 띄운다.
 - **보안 점검**을 말없이 하거나 건너뛰지 않는다. 필요한 점검이 `통과`하기 전에는 사람 확인으로 가지 않고, 통과한 뒤 코드가 바뀌면 다시 점검한다.
 - **게이트:** `gate.json`과 `.git/phase-gate.json`을 **직접** 고치지 않는다. 승인 명령(`approve-*`, 상세 Plan 승인 뒤의 `advance implement`, `allow-commit`, `next-phase`, `off`)은 **이번 메시지에서 사람이 고른 뒤에만** 대행한다. 막혔다고 스스로 `off` 하지 않는다. 선택은 `AskQuestion` 같은 도구나 한글 번호로 받는다.
-- 사람 확인을 통과하고 커밋한 뒤 사람이 “다음”이라고 하면 `./scripts/gate.sh next-phase`, 마지막 Phase라 “끝”이라고 하면 `./scripts/gate.sh off`를 실행한다 (Windows Agent는 `python scripts/_gate_cli.py`). 켜 둔 채 끝내면 다음 작은 수정이 막힌다.
+- 게이트가 켜진 작업에서 사람 확인을 통과하고 커밋한 뒤 사람이 “다음”이라고 하면 `./scripts/gate.sh next-phase`, 마지막 Phase라 “끝”이라고 하면 `./scripts/gate.sh off`를 실행한다 (Windows Agent는 `python scripts/_gate_cli.py`). 켜 둔 채 끝내면 다음 작은 수정이 막힌다. 게이트가 꺼져 있으면(나눠 만드는 간이 킥오프) “다음”은 `.cursor/plans/` 계획의 `다음 단계`를 기능 추가(Medium)로 시작하라는 뜻이다.
 - **새 세션:** SessionStart 훅이 넣은 handoff 요약을 따른다. 게이트가 켜져 있는데 요약이 없으면 `.cursor/handoff.md`와 `.cursor/gate.json`을 먼저 읽는다.
 - Phase 0(문서 초기화)은 제품 설명 없이 bootstrap을 요청할 때만 하고 코드는 고치지 않는다. 일반 작업은 Docs TODO로 막지 않는다.
 - 관련 Docs·코드만 본다. docs 전체·프로젝트 전체를 읽지 않는다.
 - 구현 후 관련 테스트를 실행한다. 실패를 무시·삭제·우회하지 않는다.
-- 실행할 수 있으면 **실행 가이드**(준비·실행·접속)를 채팅과 README/`docs/development.md`에 남긴다.
+- 실행할 수 있으면 **실행 가이드**(준비·실행·접속)를 채팅과 README/`docs/development.md`에 남긴다. Small·Medium 답변에서는 직접 확인 가이드 안에 넣는다.
 - 작업을 마칠 때 `delivery-phase` § 마무리 기록을 따른다: 실행·테스트 명령이 바뀌었으면 § 프로젝트 정보를 고치고, 다음에도 쓸 배운 점이 있으면 최대 2줄을 제안해 사람이 좋다고 하면 적는다.
 
 ## Safety

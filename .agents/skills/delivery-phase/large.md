@@ -1,6 +1,6 @@
 # Delivery Phase — Large
 
-`SKILL.md`에서 크기가 **Large**로 정해졌을 때만 읽는다. § Task size · Specialist launch · Stack 결정 · 결과 확인 · 보안 점검 알림 · Quality · 마무리 기록은 `SKILL.md`에 있다.
+`SKILL.md`에서 크기가 **Large**로 정해졌을 때만 읽는다. § Task size · Specialist launch · Stack 결정 · 결과 확인 · 보안 점검 알림 · 계획 문서 · Quality · 마무리 기록은 `SKILL.md`에 있다.
 
 Work **only the current Phase** and **only the current step**. Do not start the next Phase until **Human Verify** (사람 확인: one check per Phase, after Review).
 
@@ -23,7 +23,7 @@ Work **only the current Phase** and **only the current step**. Do not start the 
 
 **자동 구간에서도 멈추고 묻는 경우:** PM 설계 검수 **보완 필요** 질문 · 승인된 설계·계획에 없는 Stack 결정이 필요할 때 · 크기 올림 · 합의한 설계나 Phase Plan의 범위를 바꿔야 할 때 · 보안 수정 2회 후에도 보류 · Review에서 나온 문제를 2회 고쳐도 남을 때 · 테스트 실패를 해결하지 못할 때 · 삭제·migration·새 dependency 등 파괴적이거나 승인된 Plan에 없는 작업.
 
-자동 구간의 규칙: 단계 자체는 건너뛰지 않는다(산출물·전문 에이전트·Quality bar 그대로). 단계가 끝날 때마다 `✔ Explore 완료 → Document 진행`처럼 한 줄로 알리고 선택 UI는 내지 않는다. 사람이 도중에 멈춤·수정을 말하면 그것을 따른다.
+자동 구간의 규칙: 단계 자체는 건너뛰지 않는다(산출물·전문 에이전트·Quality bar 그대로). 단계가 끝날 때마다 `✔ 조사 완료 → 문서 정리 진행`처럼 한 줄로 알리고 선택 UI는 내지 않는다. 사람이 도중에 멈춤·수정을 말하면 그것을 따른다.
 
 ### 기존 앱 Large (킥오프 없음)
 

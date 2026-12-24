@@ -3,6 +3,10 @@
 <!-- 새 제품: 킥오프 K4에서 작성. 선행: K1 질문 → K2 전체 설계 합의 → K3 docs.
      기존 앱 Large: 영향 조사 뒤 이 파일 하나에 설계와 계획을 함께 쓴다 (`delivery-phase` § 기존 앱 Large). -->
 
+## 요약
+
+<!-- 10줄 이내. 만드는 것, 안 만드는 것, 틀리면 곤란한 가정, 위험. 상한: 전체 계획 120줄, Phase마다 상세 120줄 (`delivery-phase` § 계획 문서). 해당 없는 항목은 지운다 -->
+
 ## Goal
 
 <!-- 무엇을 달성하는가 -->
@@ -95,41 +99,8 @@ Phase 0(bootstrap)과 별개. 제품 개발은 Phase 1부터.
 
 - Goal:
 - In / Out:
-- 6-step status:
-  - [ ] 1 Explore
-  - [ ] 2 Document (변경분만)
-  - [ ] 3 Plan (상세) → Human approve
-  - [ ] 4 Implement
-  - [ ] 5 Verify (AI + **`senior-security` Phase diff** + User Test Guide)
-  - [ ] 6 Review
-  - [ ] (마지막 Phase만) Review: **`senior-security` branch 전체** (Phase가 하나뿐이고 branch에 다른 변경이 없으며 점검한 코드가 그대로면 생략)
-  - [ ] Human Verify (직접 확인 1회) → 사람이 커밋
-- Docs to update:
-- Changes (files):
-- 한눈 그림 (3단계 Plan에서 이 Phase 작업 순서 Mermaid를 채팅에도 넣음):
-- AI Verify:
-- 보안 점검 (`senior-security`) — 민감 변경: 예 / 아니오 (이유):
-  - 1차:
-  - 재점검:
-  - 최종 재점검 (민감 변경만):
-  - Verdict (최종):
-- User Test Guide / 직접 확인 가이드:
-  - 실행:
-  - 확인:
-  - 기대:
-  - 실패 시 보고:
-- 실행 가이드 (이 Phase 산출물을 켜는 법. 없으면 “실행 대상 없음”):
-  - 준비:
-  - 실행:
-  - 접속:
-- 역할 기여 (이 Phase에서 실제로 한 일. 안 쓴 역할은 “해당 없음”):
-  - 기획:
-  - 설계:
-  - 디자인:
-  - 개발:
-  - QA:
-  - 보안:
-- Human Verify: [ ] 통과 (다음 Phase 전 필수)
+
+<!-- 나머지 항목은 이 Phase의 상세 계획을 쓸 때 Phase 1 양식으로 채운다 -->
 
 <!-- 필요 시 Phase N 추가 -->
 
@@ -146,13 +117,6 @@ Phase 0(bootstrap)과 별개. 제품 개발은 Phase 1부터.
 | File | Change | Why | Phase |
 |------|--------|-----|-------|
 | | | | |
-
-## Steps
-
-1. 킥오프 K1–K4 후 전체 Plan 승인
-2. Phase 1: Explore → Document → Plan → (승인) Implement → Verify → Review → 사람 검수
-3. 승인 후 Phase 2도 동일 6단계 …
-4. 전체 마무리 Review
 
 ## 역할 기여 (전체)
 
