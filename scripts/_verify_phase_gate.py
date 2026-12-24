@@ -913,14 +913,8 @@ def _run_mirror_tests(root: Path) -> None:
         "echo x > .git/config",
         "rm src/../.githooks/pre-commit",
         "sudo rm -rf .cursor/hooks",
-        "git stash",
-        "git stash push",
-        "git stash save wip",
-        "git stash -a",
+        "git stash -a",  # other forms depend on uncommitted changes: _run_stash_tests
         "git stash --all",
-        "git stash -u",
-        "git stash -m msg",
-        "git -C . stash",
         "git reset --hard",
         "git reset --hard HEAD~1",
         "git clean -x -f",
@@ -1056,14 +1050,14 @@ def _run_mirror_tests(root: Path) -> None:
     print("PASS shell: no over-block for index-only git, cp/mv/ln into ., read-only inline code")
 
     save_gate(dict(DEFAULT_GATE), root)  # gate off: tooling edits allowed, gate state never
-    for cmd in ("rm -rf .cursor/hooks", "git stash", "chmod -x .githooks/pre-commit"):
+    for cmd in ("rm -rf .cursor/hooks", "git stash -a", "chmod -x .githooks/pre-commit"):
         out = hook("gate_check", {"hook_event_name": "beforeShellExecution", "tool_input": {"command": cmd}})
         assert out["permission"] == "allow", (cmd, out)
     for cmd in ("echo {} > .cursor/gate.json", "rm .git/phase-gate.json"):
         out = hook("gate_check", {"hook_event_name": "beforeShellExecution", "tool_input": {"command": cmd}})
         assert out["permission"] == "deny", (cmd, out)
     save_gate(_enabled_gate(step="implement", plan_body_approved=True), root)
-    for cmd in ("rm -rf .cursor/hooks", "git stash", "git reset --hard"):
+    for cmd in ("rm -rf .cursor/hooks", "git stash -a", "git reset --hard"):
         out = hook("gate_check", {"hook_event_name": "beforeShellExecution", "tool_input": {"command": cmd}})
         assert out["permission"] == "deny", (cmd, out)
     out = hook("gate_check", {"hook_event_name": "beforeShellExecution", "tool_input": {"command": "git stash list"}})
@@ -1352,10 +1346,10 @@ def _run_claude_hook_tests(root: Path) -> None:
         write(".claude/settings.local.json"),
         bash("rm -rf .claude"),
         bash("mv .claude x"),
-        bash("git stash"),
+        bash("git stash -a"),
         bash("git commit -m x"),
-        bash("git stash", "PowerShell"),
-        bash("git stash", "Monitor"),
+        bash("git stash -a", "PowerShell"),
+        bash("git stash -a", "Monitor"),
         bash("echo x > .claude/worktrees/w1/src/a.py"),
         write(str(root / ".claude" / "worktrees" / "w1" / "src" / "a.py")),
         write(".claude/worktrees/w1/scripts/lib/phase_gate.py", "Edit"),
@@ -1404,7 +1398,7 @@ def _run_claude_hook_tests(root: Path) -> None:
         {"tool_name": "Write", "tool_input": {"path": "scripts/json.py"}},
         {"tool_name": "Write", "tool_input": {"path": ".claude/settings.local.json"}},
         {"tool_name": "Write", "tool_input": {"path": ".claude/worktrees/w1/src/a.py"}},
-        {"tool_name": "Shell", "tool_input": {"command": "git stash"}},
+        {"tool_name": "Shell", "tool_input": {"command": "git stash -a"}},
         {"tool_name": "Shell", "tool_input": {"command": "git status"}},
         {"tool_name": "Shell", "tool_input": {"command": "git commit -m x"}},
         {"tool_name": "Shell", "tool_input": {"command": "echo x > src/a.py"}},
@@ -2796,7 +2790,8 @@ def _run_stash_tests() -> None:
         assert not shell_disables_gate(cmd, repo), cmd
     assert shell_disables_gate("git stash -a", repo)
     tool.write_text("b\n", encoding="utf-8")
-    assert shell_disables_gate("git stash", repo)  # edited
+    for cmd in ("git stash", "git stash push", "git stash save wip", "git stash -u", "git stash -m msg", "git -C . stash"):
+        assert shell_disables_gate(cmd, repo), cmd  # edited
     tool.unlink()
     assert shell_disables_gate("git stash", repo)  # deleted
     git("checkout", "-q", "--", ".")
