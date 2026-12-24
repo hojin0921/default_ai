@@ -11,7 +11,7 @@
 | `security.md` | 보안 원칙(값 제외) | K3 반영 (secret 없음·에이전트 입력 패키지·훅 범위) |
 | `environment.md` | env 이름·설명 | 템플릿 필수 env 없음 |
 | `deployment.md` | 배포·CI | GitHub Actions verify |
-| `decisions/` | 왜 그렇게 결정했는지 (ADR) | ADR 001 (`001-kickoff-design-first.md`), 002 (`002-review-before-human-check.md`), 003 (`003-commit-ai-rules.md`) |
+| `decisions/` | 왜 그렇게 결정했는지 (ADR) | ADR 001 (`001-kickoff-design-first.md`), 002 (`002-review-before-human-check.md`), 003 (`003-commit-ai-rules.md`), 004 (`004-lighter-rules.md`) |
 | `ai/agent-workflow.md` | **사람** — 킥오프·Phase 검수·프롬프트 | 현행 (`guide.md` §2-2와 같은 매핑) |
 
 축: Rules · Skills · Hooks · Docs · Plans · Tests · **Human Review**.  

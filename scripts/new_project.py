@@ -524,6 +524,7 @@ TEMPLATE_ONLY_RE = re.compile(
 def product_guide(text: str) -> str:
     """guide.md without the parts that only work in the template repo (new-project, copying)."""
     note = "> 새 프로젝트 만들기·복사는 원본 템플릿 폴더에서 한다 (그곳의 `guide.md` 참고).\n\n"
+    text = TEMPLATE_ONLY_RE.sub("", text, count=1)  # quick start: no note needed there
     return TEMPLATE_ONLY_RE.sub("", TEMPLATE_ONLY_RE.sub(note, text, count=1))
 
 

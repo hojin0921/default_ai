@@ -2965,9 +2965,10 @@ def _run_new_project_merge_tests() -> None:
     # guide.md: the parts about new-project / copying the template stay in the template.
     guide = (ROOT / "guide.md").read_text(encoding="utf-8")
     ours = product_guide(guide)
-    assert guide.count("template-only:start") == guide.count("template-only:end") == 2
+    assert guide.count("template-only:start") == guide.count("template-only:end") == 3
     assert "new-project.sh" not in ours and "rsync -a" not in ours and "template-only" not in ours
     assert "클론만 한 경우" in ours and "enabled: false" in ours and ours.count("원본 템플릿 폴더에서") == 1
+    assert "원본 템플릿 폴더에서" not in ours.split("## 0. 전체 흐름", 1)[0], "quick start carries the note"
     # A newer template replaces only its own block; `!x` is re-added after a new pattern.
     (tpl / "AGENTS.md").write_text("template v2\n", encoding="utf-8")
     with redirect_stdout(StringIO()):
@@ -3363,7 +3364,9 @@ def _run_new_project_upgrade_tests() -> None:
 
 def _run_protocol_static_tests() -> None:
     """Docs and skills still name spawn, Isolation Pass, UI design, and the real test command."""
-    delivery = (ROOT / ".cursor" / "skills" / "delivery-phase" / "SKILL.md").read_text(encoding="utf-8")
+    common = (ROOT / ".cursor" / "skills" / "delivery-phase" / "SKILL.md").read_text(encoding="utf-8")
+    large = (ROOT / ".cursor" / "skills" / "delivery-phase" / "large.md").read_text(encoding="utf-8")
+    delivery = common + large
     kickoff = (ROOT / ".cursor" / "skills" / "project-kickoff" / "SKILL.md").read_text(encoding="utf-8")
     phase_gate = (ROOT / ".cursor" / "skills" / "phase-gate" / "SKILL.md").read_text(encoding="utf-8")
     testing = (ROOT / "docs" / "testing.md").read_text(encoding="utf-8")
@@ -3375,7 +3378,6 @@ def _run_protocol_static_tests() -> None:
         "senior-design",
         "AskQuestion",
         "phase-gate.json",
-        "2차 확인 스캔 없음",
         "기본은 Small/Medium",
         "애매하면 한 단계 위",
         "처음부터 다시",
@@ -3395,17 +3397,43 @@ def _run_protocol_static_tests() -> None:
         for old in ("Stack pick", "구현 직전", "`allow-commit` → `advance review`"):
             assert old not in text, f"{rel} still describes the old flow: {old}"
     assert "gate `on`인 Small/Medium은" in delivery
-    rule = (ROOT / ".cursor" / "rules" / "01-agent-workflow.mdc").read_text(encoding="utf-8")
-    assert "gate.sh`(off/approve-design/" in rule, "`on` for Large needs no approval"
+    assert "run it without asking (it only locks)" in phase_gate, "`on` for Large needs no approval"
     for rel in ("scripts/_gate_cli.py", "scripts/lib/phase_gate.py", "scripts/_phase_gate_check.py"):
         text = (ROOT / rel).read_text(encoding="utf-8")
         for old in ("Verify + approve-verify", "the next Verify.", "After Verify/User Test"):
             assert old not in text, f"{rel} message describes the old order: {old}"
     for text in (delivery, kickoff, phase_gate):
         assert "Stack pick" not in text and "리뷰(Review)로 가 주세요" not in text
-    for name in ("AGENTS.md", "CLAUDE.md"):
-        rules = (ROOT / name).read_text(encoding="utf-8")
-        assert 0 < rules.find("**새 제품인지 먼저 본다.**") < rules.find("**크기를 정한다.**"), name
+    rules = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+    assert 0 < rules.find("**새 제품인지 먼저 본다.**") < rules.find("**크기를 정한다.**")
+    # One original per rule: AGENTS.md; the others only point to it.
+    claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    cursor_rule = (ROOT / ".cursor" / "rules" / "01-agent-workflow.mdc").read_text(encoding="utf-8")
+    assert "\n@AGENTS.md\n" in claude and "`AGENTS.md`가 context에 없으면 먼저 읽는다" in cursor_rule
+    for text in (claude, cursor_rule):
+        assert "**크기를 정한다.**" not in text and "K4" not in text and len(text.encode()) < 2500
+    # Small/Medium read the common file only; every section others name exists in one place.
+    assert len(common.encode()) < 17000 and "`large.md`를 모두 읽은 뒤" in common
+    for title in ("Task size", "Specialist launch", "Stack 결정", "결과 확인", "보안 점검 알림", "Quality", "마무리 기록"):
+        assert f"\n### {title}" in common and f"\n### {title}" not in large, title
+    for title in ("기존 앱 Large", "사람 승인 지점", "Role map", "Explore design review", "Security review",
+                  "Specialist gate map", "Step order", "Gate"):
+        assert f"\n### {title}" in large and f"\n### {title}" not in common, title
+    # Security rounds: skipping needs every condition; sensitive changes keep two rounds.
+    for needle in ("통과한 뒤 코드가 바뀌면 그 통과는 무효다", "애매하면 민감 변경으로 본다", "생략할 수 있는 것은 아래뿐이다"):
+        assert needle in large, needle
+    assert "그 판정을 따른다" in large and "정의는 여기 하나" in large
+    # Small/Medium never open large.md, so the "a pass is void" rule must be in the common file too.
+    assert "바뀌면 그 통과는 무효다" in common and "결과 확인을 받는다" in rules
+    assert "`next-phase`, `off`)은 **이번 메시지에서 사람이 고른 뒤에만**" in rules
+    for rel in ("guide.md", "docs/security.md", "docs/decisions/004-lighter-rules.md"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "민감 변경" in text and "2회" in text, rel
+    for rel in ("guide.md", "TEMPLATE.md", "docs/architecture.md", "docs/ai/agent-workflow.md"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "1차→최종 재점검" not in text and "질문 하나씩" not in text, rel
+    guide = (ROOT / "guide.md").read_text(encoding="utf-8")
+    assert guide.index("## 빠른 시작") < guide.index("## 0. 전체 흐름")
     for needle in ("**이미 앱 코드가 있다:**", "**사람이 맡겼다:**", "Small/Medium에는 Phase가 없다"):
         assert needle in delivery, f"delivery-phase missing {needle}"
     for skill in (delivery, (ROOT / ".cursor" / "skills" / "senior-qa" / "SKILL.md").read_text(encoding="utf-8")):
@@ -3416,6 +3444,8 @@ def _run_protocol_static_tests() -> None:
     assert "8–14" not in kickoff
     security = (ROOT / ".cursor" / "skills" / "senior-security" / "SKILL.md").read_text(encoding="utf-8")
     assert "independent pass" in security
+    assert "hash-object --stdin-paths" in security and "**내용 해시**" in (
+        ROOT / ".cursor" / "skills" / "delivery-phase" / "large.md").read_text(encoding="utf-8")
     assert "1차와 동일, 통과" in security
     assert "Isolation Pass" in kickoff or "Specialist launch" in kickoff
     assert "phase-gate.json" in phase_gate

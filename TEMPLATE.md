@@ -34,7 +34,7 @@ Plugins에 해당하는 것: **이 레포 전체를 템플릿으로 복사**하�
 K1 질문 → K2 전체 설계 합의 → K3 docs → K4 Phase Plan
   → Human Review (채팅 선택 → gate approve-plan)
   → Phase N: Explore → Document → Plan (+ UI면 senior-design) → (채팅 승인 + approve-design-spec if UI)
-             → Implement (senior-dev) → Verify (senior-qa ∥ senior-security 1차 병렬 → 1차→최종 재점검) → Review
+             → Implement (senior-dev) → Verify (senior-qa ∥ senior-security, 민감 변경은 2회) → Review
              → (마지막 Phase Review: senior-security branch 전체) → Human Verify
   → 다음 Phase …
 ```

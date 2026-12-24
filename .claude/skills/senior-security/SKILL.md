@@ -32,24 +32,31 @@ description: >-
 | Trigger | Diff scope | Skip when |
 |---------|------------|-----------|
 | Verify (every Phase with code) | **Phase diff** | docs-only; no app code/config change |
-| Review (last Phase only) | **branch changes** | no app code |
+| Review (last Phase only) | **branch changes** | only as listed in `delivery-phase` `large.md` § Security review |
 
 ## Scan rounds (orchestrator tells you)
 
 | Round | When | Skip when |
 |-------|------|-----------|
 | **1차** | Always first | — |
-| **재점검** | After **`senior-dev`** security fix | — |
-| **최종 재점검** | Always last before `approve-verify` / Human Verify | Never skip on Large code Phases |
+| **재점검** | After a **`senior-dev`** security fix, or when code, config or dependencies changed after a `통과` (QA fixes too) | — |
+| **최종 재점검** | Large **민감 변경** (definition: `large.md` § Security review; 애매하면 민감): always last | Not a sensitive change, last scan passed and the code is unchanged since |
 
-**Paths (user-facing):**
-
-- **A · 1차 보류:** 1차 → (fix) → 재점검 → 통과 → **최종 재점검** → 통과  
-- **B · 1차 통과:** 1차 → **최종 재점검** → 통과  
+The orchestrator decides the rounds by `delivery-phase` (`large.md`) § Security review. **Small/Medium**: one scan (`1차`), plus a `재점검` only as in the table above.
 
 On **재점검** / **최종 재점검**, re-scan the **same full scope** and re-check prior Critical/High locations. **최종 재점검** is an independent pass: do not paste the 1차 table or write “1차와 동일, 통과” without a new findings table.
 
-The rounds above are for **Large** tasks. **Small/Medium** (see `delivery-phase` § Task size): one scan (`1차`) only; if `보류`, one `재점검` after the fix. No **최종 재점검**.
+A `통과` covers only the code you scanned. State in the **Scope note** what that was (HEAD commit, changed files, and the **content hashes** below), and say whether the scope contains a sensitive change: if the orchestrator said no and you see one, report it so that the 최종 재점검 is added.
+
+Content hashes (tracked changes, names of new files, new files), taken at the repo root when the scan ends. If a command fails, treat the code as changed. If they changed during the scan, look at the changed files again:
+
+```bash
+cd "$(git rev-parse --show-toplevel)"
+git rev-parse HEAD
+git diff --binary HEAD | git hash-object --stdin
+git ls-files -o --exclude-standard | git hash-object --stdin
+git -c core.quotePath=false ls-files -o --exclude-standard | git hash-object --stdin-paths
+```
 
 ## Quality bar
 
@@ -109,10 +116,5 @@ Synthesize its output into **your** Quality bar table and verdict. You remain `�
 
 ## With delivery-phase
 
-Orchestrator runs **1차 → 최종 재점검** in Verify, before Review and the human check:
-
-- **A:** 1차 보류 → dev fix → 재점검 → 통과 → **최종 재점검** → 통과  
-- **B:** 1차 통과 → **최종 재점검** → 통과  
-
-Never `advance review` / `approve-verify` / Human Verify until **최종 재점검 `통과`**.  
+Orchestrator runs the rounds in Verify (and for the branch in the last Review), before the human check. It never goes on while a required round is open or `보류`.  
 When launched as a subagent (or Isolation Pass), you are **not** the orchestrator.

@@ -8,14 +8,14 @@
 | Claude Code | `.claude/skills/<name>/SKILL.md` |
 | Codex, Antigravity | `.agents/skills/<name>/SKILL.md` |
 
-세 경로의 `SKILL.md`는 같게 유지한다. 이 README는 `.cursor/skills/`에만 있다.
+세 경로의 파일(`SKILL.md`, `delivery-phase/large.md`)은 같게 유지한다. 이 README는 `.cursor/skills/`에만 있다.
 
 ## 워크플로 (오케스트레이션)
 
 | Skill | 언제 |
 |-------|------|
 | `project-kickoff` | 새 제품만. 질문 → 전체 설계·Stack 합의 → docs → Phase Plan, 구현 금지 · 기획+설계 관점 |
-| `delivery-phase` | 크기별 단계 (Large만 6단계, 기존 앱 Large 포함) · 단계별 전문 에이전트 spawn |
+| `delivery-phase` | 크기별 단계 (`SKILL.md`는 공통·Small·Medium, `large.md`는 Large 6단계·기존 앱 Large) · 단계별 전문 에이전트 spawn |
 | `phase-gate` | `gate.json` / `gate.sh` — 승인 지점은 채팅 선택 후 대행, 나머지는 자동 |
 
 ## 역할 (시니어 에이전트)

@@ -45,7 +45,7 @@ Run the same commands on every OS; only the wrapper differs.
 
 ## Channel (default: chat)
 
-Human approval points are listed in `delivery-phase` § 사람 승인 지점: K2 design, K4 Phase
+Human approval points are listed in `delivery-phase` (`large.md`) § 사람 승인 지점: K2 design, K4 Phase
 Plan, Phase detail Plan, and one human check per Phase after Review (기존 앱 Large: the first
 three are one approval). At these points **do not** advance the gate
 or implement until the human picks an option in **this** turn.
@@ -76,7 +76,7 @@ Going back with `advance explore|document|plan` clears the Plan approvals; ask f
    Never AskQuestion about a picture that is not in this message.  
    They also include **지금 볼 곳**. Files: open the path in the editor (Cursor: `Cmd+P` / `Ctrl+P`).  
    Prompt wording: 바로 위 한눈 그림(이 답변에 그린 Mermaid와 글 흐름). Name the path when there is a file.
-- Phase 사람 확인 메뉴는 Review까지 끝난 뒤에만 낸다. **최종 재점검 `통과` 전**이나 Verify 단계에서는 금지. 메뉴 앞에 **직접 확인 가이드**.
+- Phase 사람 확인 메뉴는 Review까지 끝난 뒤에만 낸다. 필요한 보안 점검이 모두 `통과`하기 전이나 Verify 단계에서는 금지. 메뉴 앞에 **직접 확인 가이드**.
 
 Humans may run the same CLI themselves (equivalent).
 

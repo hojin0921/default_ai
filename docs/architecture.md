@@ -62,7 +62,7 @@
 | Document | 문서 성격에 따라 설계 또는 기획 |
 | Plan | 기획 → (UI면) 디자인 |
 | Implement | 개발 (디자인 스펙 준수) |
-| Verify | QA ∥ (코드 Phase) 보안 1차 병렬 → (Large) 1차→최종 재점검 · (Medium) 1회 |
+| Verify | QA ∥ (코드 Phase) 보안 병렬 (횟수: `guide.md` §0-3) |
 | Review | QA → 설계 → (마지막 Phase) 보안 |
 
 사용자 명시 호출이 있으면 그 에이전트만 띄운다.

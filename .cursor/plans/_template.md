@@ -62,16 +62,16 @@ Phase 0(bootstrap)과 별개. 제품 개발은 Phase 1부터.
   - [ ] 4 Implement
   - [ ] 5 Verify (AI + **`senior-security` Phase diff** + User Test Guide)
   - [ ] 6 Review
-  - [ ] (마지막 Phase만) Review: **`senior-security` branch 전체**
+  - [ ] (마지막 Phase만) Review: **`senior-security` branch 전체** (Phase가 하나뿐이고 branch에 다른 변경이 없으며 점검한 코드가 그대로면 생략)
   - [ ] Human Verify (직접 확인 1회) → 사람이 커밋
 - Docs to update:
 - Changes (files):
 - 한눈 그림 (3단계 Plan에서 이 Phase 작업 순서 Mermaid를 채팅에도 넣음):
 - AI Verify:
-- 보안 점검 (`senior-security` · 차수별 · verdict):
+- 보안 점검 (`senior-security`) — 민감 변경: 예 / 아니오 (이유):
   - 1차:
   - 재점검:
-  - 최종 재점검:
+  - 최종 재점검 (민감 변경만):
   - Verdict (최종):
 - User Test Guide / 직접 확인 가이드:
   - 실행:
@@ -102,16 +102,16 @@ Phase 0(bootstrap)과 별개. 제품 개발은 Phase 1부터.
   - [ ] 4 Implement
   - [ ] 5 Verify (AI + **`senior-security` Phase diff** + User Test Guide)
   - [ ] 6 Review
-  - [ ] (마지막 Phase만) Review: **`senior-security` branch 전체**
+  - [ ] (마지막 Phase만) Review: **`senior-security` branch 전체** (Phase가 하나뿐이고 branch에 다른 변경이 없으며 점검한 코드가 그대로면 생략)
   - [ ] Human Verify (직접 확인 1회) → 사람이 커밋
 - Docs to update:
 - Changes (files):
 - 한눈 그림 (3단계 Plan에서 이 Phase 작업 순서 Mermaid를 채팅에도 넣음):
 - AI Verify:
-- 보안 점검 (`senior-security` · 차수별 · verdict):
+- 보안 점검 (`senior-security`) — 민감 변경: 예 / 아니오 (이유):
   - 1차:
   - 재점검:
-  - 최종 재점검:
+  - 최종 재점검 (민감 변경만):
   - Verdict (최종):
 - User Test Guide / 직접 확인 가이드:
   - 실행:
