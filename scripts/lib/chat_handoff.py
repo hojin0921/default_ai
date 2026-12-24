@@ -36,7 +36,7 @@ def find_phase_plan(root: Path) -> str | None:
         name = path.name
         if name.startswith("_"):
             continue
-        if name.endswith("-design.md"):
+        if name.endswith(("-design.md", "-design-spec.md")):
             continue
         candidates.append(path)
     if not candidates:
@@ -185,6 +185,13 @@ def read_handoff_for_session(root: Path, gate: dict[str, Any]) -> str | None:
             return (
                 "Note: `.cursor/handoff.md` exists but the phase gate is off "
                 "(Small/Medium mode). Ignore its Start prompt; follow the user's request."
+            )
+        if not gate.get("plan_approved"):
+            return (
+                "Note: the phase gate is on but the plan is not approved yet "
+                f"(phase={g_phase}, kickoff_step={gate.get('kickoff_step')}). Do not follow the "
+                "Start prompt in `.cursor/handoff.md`. If `.cursor/plans/` has a file for the "
+                "user's current request, continue from it; otherwise start with its design."
             )
         if h_phase is not None and h_phase != g_phase:
             return (

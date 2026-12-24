@@ -24,13 +24,20 @@ flowchart LR
   B --> C[결과]
 ```
 
-## Stack (사람 선택 · 구현 직전)
+## Stack (K2에서 설계와 함께 선택)
 
-<!-- K1에서 이미 고르면 적는다. 아니면 미정. 첫 Implement 전에 번호로 고른 뒤 채운다. -->
+<!-- 추천 조합과 대안 조합을 프로젝트에 맞게 만든다. 사람이 이미 말한 언어가 있으면 그것만 적고 대안은 뺀다. 필요 없는 레이어는 "없음". 사람이 고르면 "확정"을 채운다. -->
 
-- Frontend: 미정
-- Backend: 미정
-- Database: 미정
+| | 추천 | 대안 |
+|---|------|------|
+| Frontend | | |
+| Backend | | |
+| Database | | |
+| 배포 | | |
+| 고른 이유 | | |
+| 단점 | | |
+
+- 확정: 미정 <!-- K2 승인 때 고른 조합 -->
 
 ## System
 
@@ -44,7 +51,7 @@ flowchart LR
 
 ## Constraints
 
-<!-- 기한, 플랫폼(웹/iOS/Android/CLI/API-only), 배포, 보안, 팀 역량. Stack pick(구현 직전) 선택지 근거 — 언어는 아직 미정 -->
+<!-- 기한, 플랫폼(웹/iOS/Android/CLI/API-only), 배포, 보안, 팀 역량. 비용 한도. 위 Stack 조합의 근거 -->
 
 ## Out of scope
 

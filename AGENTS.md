@@ -8,9 +8,9 @@
 2. **크기를 정한다.** 요청의 종류로 정하고, 파일 수나 쉬운 정도로 낮추지 않는다.
    - **Small**: 이미 있는 동작을 바로잡기 — 버그, 문구, 설정값, 문서, 이름 변경.
    - **Medium**: 이미 있는 앱에 **없던 기능을 추가하기** — 명령·버튼·화면·API·옵션·파일 형식 등. 파일 하나, 몇 줄이어도 Medium.
-   - **Large**: 여러 Phase, 또는 DB 스키마·로그인·아키텍처 변경.
+   - **Large**: 여러 Phase, 또는 DB 스키마·로그인·아키텍처 변경. 이미 있는 앱이면 킥오프 없이 `delivery-phase` § 기존 앱 Large로 한다.
 3. **Medium이면 이번 턴에는 코드를 쓰지 않는다.** `delivery-phase` Skill을 열고, 관련 코드를 읽고, 짧은 계획(바뀌는 동작·파일·정할 점·테스트)을 보여 준 뒤 `1. 이대로 진행 / 2. 수정 / 3. 보류`를 묻고 멈춘다. 승인받으면 구현 → QA·보안 점검 1회 → 결과 확인. 사람이 "묻지 말고 바로 해"라고 했을 때만 계획 승인을 생략한다(점검은 그대로).
-4. **답변의 첫 줄은 항상 크기다.** 도구만 쓰고 마지막에 한 번 답할 때도 쓴다: `크기: Medium — <이유 한 줄>`
+4. **파일을 바꾸는 작업이면 답변의 첫 줄은 크기다.** 도구만 쓰고 마지막에 한 번 답할 때도 쓴다: `크기: Medium — <이유 한 줄>`. 질문·검토·조사처럼 파일을 바꾸지 않는 요청에는 쓰지 않는다.
 
 ## General
 
@@ -20,9 +20,9 @@
 
 ## Development Workflow
 
-- 기준은 `delivery-phase` § Task size. **기본은 Small/Medium.** 버그·작은 변경은 Small(바로 구현·검증, spawn 없음, Quality bar는 유지). 기능 하나는 Medium(짧은 조사·Plan 후 구현, 보안 1회). 새 제품은 킥오프 K1 질문부터 하고 K1 끝에 크기를 정한다: 화면 1–2개·한 Phase·서버/로그인/스키마/외부 연동 없음이면 **간이 킥오프**(설계+Plan 한 번에 승인 1회), 아니면 Large: gate `on`(Agent가 실행) → K2 설계 합의 → K3 docs → K4 Phase Plan, 승인 전 구현 금지. 애매하면 한 단계 위. 속도를 위해 테스트·직접 확인·Quality bar를 낮추지 않는다.
-- Large Delivery Phase(특히 Phase 1)는 6단계 고정: Explore→Document→Plan→Implement→Verify(+User Test Guide + **보안 1차 후 최종 재점검**)→Review(+ 마지막 Phase branch **동일 흐름**). 단계는 건너뛰지 않되 **사람 승인은 필수 지점에서만** 받는다: K2 설계 · K4 전체 계획 · Phase 상세 Plan · Verify 직접 확인 · Phase 마무리. 그 외(K1→K2, K3→K4, Explore→Document→Plan, Implement→Verify)는 묻지 않고 이어간다 (기준: `delivery-phase` § 사람 승인 지점).
-- **Stack(프론트·백·DB)은 K1이 아니라 구현 직전**에 사람이 번호로 고른다 (`delivery-phase` Stack pick). **선택지는 설계·Constraints에 맞게 매번 다르게** 만든다. 미정이면 코드 금지. AI가 언어·DB를 침묵 선택하면 실패. 단, **이미 앱 코드가 있으면** 묻지 않고 그 코드의 스택을 기록해 쓰고, 사람이 “네 제안대로”처럼 **맡기면** AI가 정해 한 줄로 알리고 진행한다.
+- 기준은 `delivery-phase` § Task size. **기본은 Small/Medium.** 버그·작은 변경은 Small(바로 구현·검증, spawn 없음, Quality bar는 유지). 기능 하나는 Medium(짧은 조사·Plan 후 구현, 보안 1회). 새 제품은 킥오프 K1 질문부터 하고 K1 끝에 크기를 정한다: 화면 1–2개·한 Phase·서버/로그인/스키마/외부 연동 없음이면 **간이 킥오프**(설계+Plan 한 번에 승인 1회), 아니면 Large: gate `on`(Agent가 실행) → K2 설계 합의 → K3 docs → K4 Phase Plan, 승인 전 구현 금지. **기존 앱 Large**는 영향 조사 → 설계+계획 한 파일 승인 1회 → 구현. 애매하면 한 단계 위. 속도를 위해 테스트·직접 확인·Quality bar를 낮추지 않는다.
+- Large Delivery Phase(특히 Phase 1)는 6단계 고정: Explore→Document→Plan→Implement→Verify(+User Test Guide + **보안 1차 후 최종 재점검**)→Review(+ 마지막 Phase branch **동일 흐름**). 단계는 건너뛰지 않되 **사람 승인은 필수 지점에서만** 받는다: K2 설계 · K4 전체 계획 · Phase 상세 Plan · **Review 뒤 사람 확인 1회**(통과면 사람이 커밋하고 “다음”). 그 외(K1→K2, K3→K4, Explore→Document→Plan, Implement→Verify→Review)는 묻지 않고 이어간다 (기준: `delivery-phase` § 사람 승인 지점).
+- **Stack(프론트·백·DB)은 설계와 함께** 사람이 정한다 (`delivery-phase` § Stack 결정). K1에서는 묻지 않고, 새 제품은 **K2 설계**(간이 킥오프는 계획)에 추천 조합과 대안 조합을 넣어 설계 승인 때 함께 고른다. 조합은 프로젝트에 맞게 매번 다르게 만든다. 미정이면 코드 금지. AI가 언어·DB를 침묵 선택하면 실패. 단, **이미 앱 코드가 있으면** 그 스택을 그대로 쓰고, 사람이 “네 제안대로”처럼 **맡기면** 추천 조합으로 정해 한 줄로 알리고 진행한다.
 - Agent는 `gate.json` **직접** 수정 금지. 승인 지점의 `gate.sh`는 **사람 채팅 선택 후에만** 대행하고, 자동 구간의 `advance` 등은 단계가 끝나면 Agent가 바로 실행한다. 선택은 구조화 질문 도구(`AskQuestion` 등, 가능 시) 또는 한글 번호 텍스트. 터미널 직접 실행도 동등.
 - Skills: `.cursor/skills/` (Cursor), `.claude/skills/` (Claude Code), `.agents/skills/` (Codex·Antigravity). 워크플로 3 + 시니어 역할 6. **세 경로 내용을 같게 유지**한다. Hooks: `.cursor/hooks.json` (Cursor), `.claude/settings.json` (Claude Code), `.codex/hooks.json` (Codex), `.agents/hooks.json` (Antigravity). Large 강제 검사 원본은 `.git/phase-gate.json` 미러이고 `.cursor/gate.json`은 보기용이다.
 - **Chat handoff:** `next-phase` / `approve-plan` → `.cursor/handoff.md`. Phase 경계의 새 세션은 **권장**(토큰 절약)이며, 같은 채팅에서 Start prompt로 이어가도 된다. 새 세션 시작 시 handoff가 있으면 **먼저** `.cursor/handoff.md`와 `.cursor/gate.json`을 읽고 delivery-phase Skill대로 이어간다 (네 도구 모두 SessionStart 훅이 요약을 넣는다. 훅이 안 돌았으면 직접 읽는다).

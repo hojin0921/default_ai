@@ -11,13 +11,13 @@
 | `security.md` | 보안 원칙(값 제외) | K3 반영 (secret 없음·에이전트 입력 패키지·훅 범위) |
 | `environment.md` | env 이름·설명 | 템플릿 필수 env 없음 |
 | `deployment.md` | 배포·CI | GitHub Actions verify |
-| `decisions/` | 왜 그렇게 결정했는지 (ADR) | ADR 001 (`001-kickoff-design-first.md`) |
+| `decisions/` | 왜 그렇게 결정했는지 (ADR) | ADR 001 (`001-kickoff-design-first.md`), 002 (`002-review-before-human-check.md`) |
 | `ai/agent-workflow.md` | **사람** — 킥오프·Phase 검수·프롬프트 | 현행 (`guide.md` §2-2와 같은 매핑) |
 
 축: Rules · Skills · Hooks · Docs · Plans · Tests · **Human Review**.  
 Skills = 워크플로 + **시니어 역할 Quality bar**. 실행은 단계별 **전문 에이전트**. 사람용 요약: `guide.md` §2-2.  
 일상 작업 기본은 Small/Medium. Large 킥오프: 질문 → 전체 설계 합의 → docs → Phase Plan. 그다음 Delivery Phase마다 6단계 + 사람 검수.  
-강제 게이트: 채팅 선택 → `./scripts/gate.sh` (터미널 동등). 결정: `docs/decisions/001-kickoff-design-first.md`.  
+강제 게이트: 채팅 선택 → `./scripts/gate.sh` (터미널 동등). 결정: `docs/decisions/001-kickoff-design-first.md`, `002-review-before-human-check.md`.  
 템플릿 구조는 `TEMPLATE.md`. Skills 목록: `.cursor/skills/README.md`.
 
 ## Rules vs Docs

@@ -101,7 +101,7 @@ Synthesize its output into **your** Quality bar table and verdict. You remain `�
 - Do: start with `역할: 시니어 보안`, then **`## 보안 점검 시작`** (scope: Phase N · Phase diff | branch 전체)
 - Do: end with **`## 보안 점검 완료`** then the findings table and verdict — 사용자가 “지금 점검 중/끝”을 구분할 수 있게
 - Do: meet **Quality bar** / **Self-check** before returning to the orchestrator
-- Do: recommend **보류** when Critical/High findings are open (orchestrator decides Verify menu)
+- Do: recommend **보류** when Critical/High findings are open (orchestrator does not go on to Review or the human check)
 - Don't: implement fixes unless the user explicitly asks this turn
 - Don't: run mutating `./scripts/gate.sh` or edit `.cursor/gate.json`
 - Don't: present the phase-gate choice menu — the orchestrator does that
@@ -109,10 +109,10 @@ Synthesize its output into **your** Quality bar table and verdict. You remain `�
 
 ## With delivery-phase
 
-Orchestrator runs **1차 → 최종 재점검** before Verify approval:
+Orchestrator runs **1차 → 최종 재점검** in Verify, before Review and the human check:
 
 - **A:** 1차 보류 → dev fix → 재점검 → 통과 → **최종 재점검** → 통과  
 - **B:** 1차 통과 → **최종 재점검** → 통과  
 
-Never `approve-verify` / Human Verify until **최종 재점검 `통과`**.  
+Never `advance review` / `approve-verify` / Human Verify until **최종 재점검 `통과`**.  
 When launched as a subagent (or Isolation Pass), you are **not** the orchestrator.

@@ -31,7 +31,7 @@ Large 킥오프를 Delivery Phase 1 전에 다음 순서로 둔다. Delivery 6�
 - K3 완료 → `./scripts/gate.sh kickoff phase_plan` (2026-12-23부터 사람 확인 없이 자동. 승인 지점 기준: `delivery-phase` § 사람 승인 지점).
 - K4 승인 → `./scripts/gate.sh approve-plan`만. **`on`과 묶지 않는다** (`on`은 `design_approved`를 다시 false로 만든다).
 - `approve-plan`은 `design_approved`가 true일 때만 성공한다.
-- `on`은 Large 리셋: `kickoff_step=discover`, `design_approved=false`, `plan_approved=false`. phase 번호는 유지.
+- `on`은 Large 리셋: `kickoff_step=discover`, `design_approved=false`, `plan_approved=false`. phase 번호는 유지 (2026-12-24부터 1로 초기화, `on <번호>`로 이어서 시작. [ADR-002](002-review-before-human-check.md)).
 - docs/`plans` 쓰기는 훅으로 막지 않는다. 앱 코드 차단은 기존과 같다.
 
 Small/Medium과 Large Delivery 6단계 순서는 바꾸지 않는다.

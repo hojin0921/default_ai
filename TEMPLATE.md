@@ -23,7 +23,7 @@ Human(목표·채팅 승인·사용자 테스트)
 | Human Review | 사람 + `docs/ai/agent-workflow.md` | 승인·검수 |
 
 Skills는 워크플로(`project-kickoff` / `delivery-phase` / `phase-gate`)와 역할(`senior-architect` / `pm` / `design` / `dev` / `qa` / `security`)로 나뉜다.  
-한 채팅의 오케스트레이터가 단계마다 전문 에이전트(`senior-*`)를 띄움. **담당 산출물 건너뛰기 금지** — Verify(코드 Phase)는 **`senior-security` Phase diff**, 마지막 Review는 **`senior-security` branch 전체**. 사람 승인은 K2 설계·K4 전체 계획·상세 Plan·직접 확인·Phase 마무리에만 있고 나머지 단계는 자동으로 이어진다. 사람용: [`guide.md`](guide.md) §2-2 · §3-5.
+한 채팅의 오케스트레이터가 단계마다 전문 에이전트(`senior-*`)를 띄움. **담당 산출물 건너뛰기 금지** — Verify(코드 Phase)는 **`senior-security` Phase diff**, 마지막 Review는 **`senior-security` branch 전체**. 사람 승인은 K2 설계(Stack 포함)·K4 전체 계획·상세 Plan·Review 뒤 사람 확인 1회에만 있고 나머지 단계는 자동으로 이어진다. 사람용: [`guide.md`](guide.md) §2-2 · §3-5.
 
 Plugins에 해당하는 것: **이 레포 전체를 템플릿으로 복사**하면 Skills+Hooks+Rules가 함께 간다.
 (나중에 Cursor Marketplace Plugin으로 재패키징 가능.)
@@ -38,6 +38,8 @@ K1 질문 → K2 전체 설계 합의 → K3 docs → K4 Phase Plan
              → (마지막 Phase Review: senior-security branch 전체) → Human Verify
   → 다음 Phase …
 ```
+
+기존 앱의 Large는 킥오프 없이 영향 조사 → 설계+계획 승인 1회 → 위 Phase 흐름으로 간다.
 
 **기본은 Small/Medium.** Small은 Implement→Verify만(에이전트 없음). Medium은 Explore 후 짧은 Plan, 보안 1회. 기준: `delivery-phase` § Task size.
 Phase 0 = bootstrap (제품 없이 docs만). 제품 설명이면 킥오프 K1부터. Delivery Phase는 1부터, Large는 6단계 필수.

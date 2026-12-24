@@ -51,7 +51,7 @@
 | 5 Verify | QA ∥ (코드 Phase) 보안 1차 병렬 → (Large) 1차→최종 재점검 · (Medium) 1회 |
 | 6 Review | QA → 설계 → (마지막 Phase) 보안 |
 
-킥오프: K1 **기획**, K2 **기획 → 설계 → (UI면) 디자인**, K3 **기획 → 설계**, K4 **기획 → 설계**.  
+킥오프: K1 **기획**, K2 **설계(Stack 추천·대안 포함) → 기획(설계 검수) → (UI면) 디자인**, K3 **기획 → 설계**, K4 **기획 → 설계**.  
 오케스트레이터 응답에 지금 단계·띄운 에이전트를 밝힌다. 전문 에이전트는 `역할: 시니어 ○○`과 해당 Skill **Quality bar**를 충족한다.
 
 ### 명시 호출 우선
@@ -89,7 +89,8 @@
 |------|------|
 | Small | Implement → Verify (spawn 없음, 민감 변경 시 보안 1회) |
 | Medium (없던 기능 추가) | Explore → 짧은 Plan → 승인 → Implement → Verify (보안 1회, Review 없음). 작은 새 제품의 간이 킥오프 포함 |
-| Large / 킥오프 | K1–K4 후 Phase Plan 승인, **Phase마다 6단계** |
+| Large / 킥오프 (새 제품) | K1–K4 후 Phase Plan 승인, **Phase마다 6단계** |
+| 기존 앱 Large (스키마·로그인·아키텍처 변경, 여러 Phase) | 영향 조사 → 설계+계획 한 파일 승인 1회 → 구현 → Verify → Review → 사람 확인 1회 |
 
 ### Phase 0 vs Delivery Phase vs 킥오프
 
@@ -110,7 +111,7 @@
 전진 채널: **채팅 선택(구조화 질문 UI가 있으면 카드, 없으면 한글 번호) → AI가 `./scripts/gate.sh` 대행**, 또는 사람이 같은 명령을 터미널에서 실행.  
 `gate.json` 직접 수정은 금지. 승인 지점은 선택 없이 통과시키지 않는다.
 
-**사람 승인은 5곳뿐이다:** K2 전체 설계 · K4 전체 계획 · Phase 상세 Plan · Verify 직접 확인 · Phase 마무리. K1→K2, K3→K4, Explore→Document→Plan, Implement→Verify는 AI가 묻지 않고 이어서 진행하며 한 줄로 알린다. 보완 질문·개발 언어 선택·범위 변경·풀리지 않는 보안 보류처럼 사람만 정할 수 있는 일이 생기면 그때만 멈춘다. 기준: `delivery-phase` § 사람 승인 지점.
+**사람 승인은 4곳뿐이다:** K2 전체 설계(Stack 포함) · K4 전체 계획 · Phase 상세 Plan · Review 뒤 사람 확인. 확인을 통과하면 사람이 커밋하고 “다음”이라고 한다. K1→K2, K3→K4, Explore→Document→Plan, Implement→Verify→Review는 AI가 묻지 않고 이어서 진행하며 한 줄로 알린다. 보완 질문·범위 변경·풀리지 않는 보안 보류처럼 사람만 정할 수 있는 일이 생기면 그때만 멈춘다. 기준: `delivery-phase` § 사람 승인 지점.
 
 버튼 UI가 안 보이면 Agent 모델을 Composer / Claude / GPT 등으로 바꾸거나, 번호 `1`/`2`/`3`으로 고른다.
 
@@ -120,7 +121,7 @@
 
 한 메시지에 질문 **하나**. 「제안해」 옵션. 답을 받은 뒤 다음 질문. 목록 덤프 금지.  
 첫 프롬프트·§3-0에 **구체적으로** 나온 칸은 건너뛴다. 빈·흐린 칸만 묻는다. 흐린 답은 같은 주제로 후속(최대 2). 체크리스트(누구 / 성공 / 지금·나중 / 화면 / 빈·에러 / 데이터 / Out)를 메운 뒤에만 이해 요약.  
-프론트·백·DB 언어는 여기가 아니라 **구현 직전** 번호 선택.
+프론트·백·DB 언어는 여기가 아니라 **K2 설계**에서 추천·대안 조합으로 고른다.
 
 **K1 이해 요약 후:** 메뉴 없음. 요약과 한눈 그림을 보여 주고 바로 K2 설계 초안으로 간다. 틀린 이해는 K2 메뉴에서 고친다.
 
@@ -129,9 +130,10 @@
 채팅 안 한눈 그림 + **지금 볼 곳** (에디터에서 `.cursor/plans/<이름>-design.md` 열기, Cursor는 `Cmd+P`).  
 AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 .cursor/plans/<이름>-design.md 를 연 뒤 어떻게 할까요?`
 
-1. 이 전체 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요 (`approve-design`)  
-2. 설계 내용을 수정해 주세요 (문서화는 아직 하지 않음)  
-3. 지금은 보류할게요  
+1. 추천 조합(<이름>)으로 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요 (`approve-design`)  
+2. 대안 조합(<이름>)으로 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요 (`approve-design`)  
+3. 설계 내용을 수정해 주세요 (문서화는 아직 하지 않음)  
+4. 지금은 보류할게요  
 
 **K3 docs 문서화 후:** 메뉴 없음. 쓴 문서 경로를 알리고 바로 K4로 간다 (`kickoff phase_plan`).
 
@@ -150,37 +152,27 @@ AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디�
 AskQuestion: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 <Plan 경로> 를 연 뒤 어떻게 할까요?`
 
 1. 이 상세 계획을 승인하고, 이제 구현해 주세요 (`advance implement`)  
-   Stack이 미정이면 코드를 쓰기 전에 프론트 → 백엔드 → DB를 **설계·Constraints에 맞는 후보 목록**으로 하나씩 고른다.  
-   **UI Phase:** human 승인 시 `approve-design-spec` → `advance implement` (순서). Plan에 `역할: 시니어 디자인` 시각 스펙 없으면 승인·implement 금지.  
+   **UI Phase:** human 승인 시 `approve-plan-body` → `approve-design-spec` → `advance implement` (순서). Plan에 `역할: 시니어 디자인` 시각 스펙 없으면 승인·implement 금지.  
 2. 상세 계획을 수정해 주세요 (구현은 아직 하지 않음)  
 3. 지금은 보류할게요  
 
-**검증(Verify) 후 (사용자 테스트까지 한 뒤)**
+**검증(Verify) 후:** 메뉴 없음. QA와 보안 점검을 통과하면 바로 Review로 간다. Small/Medium은 Review가 없으므로 여기서 직접 확인 가이드와 아래 메뉴를 낸다.
 
-채팅에 **직접 확인 가이드**(실행 / 확인 / 기대 / 실패 시)를 먼저 넣는다.  
-마지막 Phase면 **실행 가이드**(준비 / 실행 / 접속)와 **역할 기여**(역할 / 만든 것 / 어떻게 쓰이는지)를 그 앞에 넣는다(`senior-qa`가 Verify에서 작성).  
-순서: 보안 점검 결과(Large는 최종 재점검 통과) → (마지막 Phase면 실행 가이드 → 역할 기여) → 직접 확인 가이드 → 메뉴.  
-AskQuestion: `Phase <번호>을 직접 플레이해 보신 결과는 어떤가요?` (Small/Medium은 Phase가 없으므로 `직접 써 보신 결과는 어떤가요?`)  
+**리뷰(Review) 후 — 사람 확인 (Phase에서 한 번)**
+
+채팅에 Verify·Review 결과 요약과 보안 점검 결과, **직접 확인 가이드**(실행 / 확인 / 기대 / 실패 시)를 먼저 넣는다.
+마지막 Phase면 **실행 가이드**(준비 / 실행 / 접속)와 **역할 기여**(역할 / 만든 것 / 어떻게 쓰이는지)를 직접 확인 가이드 앞에 넣는다.
+AskQuestion: `Phase <번호>을 직접 플레이해 보신 결과는 어떤가요?` (Small/Medium은 Phase가 없으므로 `직접 써 보신 결과는 어떤가요?`)
 (화면이 없으면 `직접 확인해 보신 결과는 어떤가요?`)
 
 메뉴 라벨에 커밋을 넣지 않는다. `git commit`은 사람이 직접 한다.
 
-1. 직접 확인해 보니 통과예요. 리뷰(Review)로 가 주세요  
-2. 아직 문제 있어요. 같은 Phase에서 고치고 검증을 다시 해 주세요 (같은 메시지에 수정 내용을 이어서 적어도 됨)  
-3. 지금은 보류할게요  
+1. 직접 확인해 보니 통과예요. 이 Phase를 마무리해 주세요
+2. 아직 문제 있어요. 같은 Phase에서 고쳐 주세요 (같은 메시지에 수정 내용을 이어서 적어도 됨)
+3. 지금은 보류할게요
 
-1번 → `approve-verify` → `allow-commit`(잠금만) → `advance review`. Verify에서 바로 다음 Phase로 가지 않는다(Review 필수).
-
-**리뷰(Review) 후 (Human Verify)**
-
-마지막 Phase면 branch 전체 보안 점검 결과를 넣고, Verify에서 낸 **실행 가이드**·**역할 기여**를 Review 반영본으로 메뉴 앞에 다시 넣는다.
-
-1. 이 Phase는 통과. 다음 Phase의 상세 계획(Plan)까지 진행해 주세요  
-   (마지막 Phase: 이 Phase는 통과. 전체 개발을 마무리해 주세요)  
-2. 아직 문제 있어요. 같은 Phase에서 고쳐 주세요 (`advance implement`)  
-3. 지금은 보류할게요  
-
-1번 → `next-phase`(커밋 잠금을 다시 건다. 커밋은 `next-phase` 전에). 마지막 Phase 1번은 `next-phase` 없음. 메뉴 라벨에는 커밋을 쓰지 않는다.
+1번 → `approve-verify` → `allow-commit`(잠금만) → 멈춤. 사람이 커밋하고 “다음”이라고 하면 `next-phase` → 다음 Phase 상세 Plan까지 진행한다. 커밋하지 않은 변경이 있으면 `next-phase`가 멈추고 목록을 보여 준다. 마지막 Phase는 커밋한 뒤 “끝”이라고 하면 게이트를 끄고 마친다.
+2번 → `advance implement` → 고치고 Verify·Review를 다시 한 뒤 이 메뉴를 다시 낸다.
 
 메뉴에서 수정을 고를 때는 선택 후(또는 번호 `2`와 함께) 수정 프롬프트를 적는다. 수정 후 AI는 선택 UI를 다시 낸다.
 
@@ -193,6 +185,8 @@ AskQuestion: `Phase <번호>을 직접 플레이해 보신 결과는 어떤가�
 | Phase Plan 단계로 | `./scripts/gate.sh kickoff phase_plan` |
 | 전체 Plan 승인 (`design_approved` 필요) | `./scripts/gate.sh approve-plan` |
 | 단계 전진 | `./scripts/gate.sh advance implement` (등) |
+| 상세 Plan 승인 (step `plan`) | `./scripts/gate.sh approve-plan-body` |
+| 사람 확인 통과 (step `review`) | `./scripts/gate.sh approve-verify` |
 | 커밋 잠금 해제 (채팅 메뉴 라벨 없음) | `./scripts/gate.sh allow-commit` |
 | 다음 Phase | `./scripts/gate.sh next-phase` (+ `.cursor/handoff.md`, Deeplink) |
 | handoff 재생성 | `./scripts/gate.sh handoff` |
@@ -233,24 +227,24 @@ Explore·Document는 묻지 말고 이어서 하고, 상세 Plan에서 멈춰. �
 ```
 
 ```text
-좋아. 이 계획대로 구현하고 검증까지 해. User Test Guide도 줘. (4–5단계)
+좋아. 이 계획대로 구현하고 검증·리뷰까지 해. 직접 확인 가이드도 줘. (4–6단계)
 ```
 
 ```text
-직접 확인해 보니 통과야. 리뷰해. (6단계)
+직접 확인해 보니 통과야. 이 Phase 마무리해.
 ```
 
-사용자가 Guide로 직접 테스트한 뒤:
+커밋한 뒤:
 
 ```text
-Phase 1 검수 통과. Phase 2를 상세 Plan까지 진행해.
+다음. Phase 2를 상세 Plan까지 진행해.
 ```
 
 문제 시:
 
 ```text
 Phase N / 단계에서 문제: …
-같은 Phase에서 고치고 Verify·User Test Guide·필요 시 Review를 다시 해줘.
+같은 Phase에서 고치고 Verify·Review를 다시 한 뒤 직접 확인 가이드를 줘.
 ```
 
 ## Phase 6단계 프롬프트
@@ -291,8 +285,7 @@ Phase N / 단계에서 문제: …
 
 ```text
 테스트하고 검증해. 시니어 QA와 시니어 보안(이 Phase diff)을 병렬로 돌려 점검해.
-AI 결과·보안 점검 결과·직접 확인 가이드(실행·확인·기대)를 줘.
-마지막 Phase면 실행 가이드와 역할 기여도 앞에 줘.
+AI 결과·보안 점검 결과를 줘.
 ```
 
 **6. Review**
@@ -300,6 +293,7 @@ AI 결과·보안 점검 결과·직접 확인 가이드(실행·확인·기대)
 ```text
 다시 리뷰해. 요구 누락, 버그, 불필요 변경을 찾아줘.
 마지막 Phase면 시니어 보안으로 branch 전체 보안 게이트도 해줘.
+끝나면 직접 확인 가이드(실행·확인·기대)를 줘. 마지막 Phase면 실행 가이드와 역할 기여도 앞에 줘.
 ```
 
 ## Context

@@ -146,7 +146,7 @@ def _path_reason(path: str, gate: dict[str, Any], root: Path) -> str | None:
             f"design_spec_approved={gate.get('design_spec_approved')} "
             f"verify_approved={gate.get('verify_approved')}\n"
             + (f"  Hint: {hint}\n" if hint else "")
-            + "  Each Delivery step needs its specialist; Plan and Verify also need human approval."
+            + "  Each Delivery step needs its specialist; the Plan and the check after Review also need human approval."
         )
     return None
 
