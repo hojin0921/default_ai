@@ -257,6 +257,14 @@ flowchart TB
 
 **next-phase / approve-plan:** Phase delivery flags 전부 리셋. Both write **`.cursor/handoff.md`**. 사람이 커밋하고 “다음”이라고 하면 `next-phase` 뒤 **이 채팅에서 Explore→Document→Plan까지 바로 이어간다**. 토큰 절약용 새 Chat 안내(`.cursor/handoff.md`)는 한 줄로만 알리고 답을 기다리지 않는다. 사람이 새 Chat을 원하면 **## 새 Chat handoff**(Start prompt + host line)를 보여 주고 멈춘다.
 
+### 마무리 기록 (모든 크기)
+
+대화는 사라지고 파일만 남는다. 결과를 보고하기 **전에** 아래를 맞춰 같은 커밋에 들어가게 한다. 이것 때문에 따로 멈춰 묻지 않는다.
+
+- **명령:** 실행·테스트 방법이 생기거나 바뀌었으면 `AGENTS.md` § 프로젝트 정보를 고친다. 이번에 실제로 돌려 본 명령만 적는다. 승인은 필요 없다.
+- **배운 점:** 다음 작업에서도 쓸 내용(되풀이된 실수, 코드만 봐서는 모르는 규칙, 사람이 고쳐 준 방식)이 있을 때만, **최대 2줄**을 `프로젝트 정보에 적어 두면 좋을 점 (원하면 “적어줘”라고 말해 주세요)`로 제안한다. 확인 메뉴가 있으면 직접 확인 가이드보다 **앞**에 둔다. 메뉴 번호로만 답한 것은 동의가 아니다. “적어줘”라고 하면 `allow-commit` 전에 적고, 이미 커밋한 뒤라면 다음 작업의 커밋에 넣는다(그 사이 `next-phase`를 막지 않게 `next-phase` 뒤에 적는다). 사람이 직접 “이건 우리 규칙이야”라고 말한 것은 묻지 않고 적고 알린다. 없으면 아무 말도 하지 않는다. 코드에 보이는 것, 이번에만 쓰는 것, secret·개인정보는 제안하지 않는다. 배운 점이 10줄을 넘으면 합치거나 지울 것을 함께 제안한다.
+- **넘길 내용 (Phase가 있는 작업):** 사람 확인 메뉴를 내기 전에 Phase Plan § 다음으로 넘길 내용(정한 것 / 남은 문제 / 다음 할 일)을 이번 Phase 기준으로 새로 쓴다 (오케스트레이터가 쓴다. 첫 줄에 `Phase N 기준`). 각 1–3줄. `next-phase`가 이것을 handoff에 옮기고 새 세션이 읽는다. K4에서 처음 계획을 쓸 때도 채운다.
+
 ### Explicit role override
 
 If the user names a senior role this turn (e.g. `시니어 QA로만`, `시니어 디자인 관점으로`), **launch only that agent**. Skip other specialists unless they asked for a sequence (e.g. 설계 후 QA). Still honor Phase step limits (no Implement during Explore) and phase-gate rules. See `guide.md` §2-3.

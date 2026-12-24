@@ -161,7 +161,7 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Docume
 
 1. Create `.cursor/plans/<short-name>.md` from `.cursor/plans/_template.md`.
 2. Map every must-have feature to Delivery **Phase 1…N** (dependency, risk, demoable slices).
-3. For each Phase, fill Goal, In/Out, AI Verify, User Test Guide draft, 실행 가이드 draft (or “실행 대상 없음”), and the 6-step checklist. Leave **역할 기여** rows empty until Review / last Phase.
+3. For each Phase, fill Goal, In/Out, AI Verify, User Test Guide draft, 실행 가이드 draft (or “실행 대상 없음”), and the 6-step checklist. Leave **역할 기여** rows empty until Review / last Phase. Fill **다음으로 넘길 내용** (decisions made in K1–K2, open problems, what Phase 1 does first): it goes into the first handoff.
 4. Add a **한눈 그림** (Mermaid flowchart Phase 1→N, short titles, arrows = 순서·의존). Put it in the plan file and in chat.
 5. Set Status to **Draft**. Ask the human to approve before any Delivery Phase work.
 6. End with the Phase **한눈 그림**, then **지금 볼 곳**, then:

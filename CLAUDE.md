@@ -2,6 +2,7 @@
 
 공통 원칙: `AGENTS.md`. 사람용 협업 가이드: `docs/ai/agent-workflow.md`.
 템플릿: `TEMPLATE.md`.
+**실행·테스트 명령과 코드 규칙은 `AGENTS.md` § 프로젝트 정보를 먼저 읽는다.**
 
 ## 파일을 고치기 전에 (항상 먼저)
 
@@ -24,6 +25,7 @@
 - Phase 0은 bootstrap 또는 제품 없이 Docs만 초기화할 때만. 제품 설명이면 킥오프 K1부터.
 - 관련 파일·관련 docs만. docs 전체 읽기 금지. secret 출력 금지.
 - 구현 후 관련 테스트. 실패 무시 금지.
+- 작업을 마칠 때 `delivery-phase` § 마무리 기록: `AGENTS.md` § 프로젝트 정보의 명령을 맞추고, 다음에도 쓸 배운 점이 있으면 최대 2줄을 제안한다.
 - 보고: 단계 결과, docs, 검증, User Test Guide, 실행 가이드(실행 가능 시), 역할 기여(마지막 Phase), 리뷰, 남은 이슈.
 
 ## Bootstrap (Phase 0)

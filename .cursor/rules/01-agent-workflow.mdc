@@ -73,6 +73,7 @@ Phase 보고: 변경 요약, docs 갱신, 검증 결과, User Test Guide, 실행
 - Verify에 **보안 점검 시작/완료·결과**(`senior-security`) 포함. **직접 확인 가이드**는 사람 확인 메뉴 바로 앞 (Large는 Review 뒤, Small/Medium은 Verify 뒤). 침묵 보안 점검 금지.
 - Review: 마지막 Phase는 **`senior-security` branch 전체** 후 Human Verify
 - Review 후 사람 검수까지가 Phase 완료 조건
+- 작업을 마칠 때 `delivery-phase` § 마무리 기록: `AGENTS.md` § 프로젝트 정보의 명령을 맞추고, 다음에도 쓸 배운 점이 있으면 최대 2줄을 제안한다
 
 ## Phase Gate (강제)
 

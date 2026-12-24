@@ -133,6 +133,14 @@ Phase 0(bootstrap)과 별개. 제품 개발은 Phase 1부터.
 
 <!-- 필요 시 Phase N 추가 -->
 
+## 다음으로 넘길 내용
+
+<!-- 사람 확인 메뉴를 내기 전에 이번 Phase 기준으로 새로 쓴다. 각 1–3줄. handoff와 새 세션 요약에 그대로 들어간다. 첫 줄에 `Phase N 기준`이라고 적는다. secret 금지. -->
+
+- 정한 것:
+- 남은 문제:
+- 다음 할 일:
+
 ## Changes (전체 요약)
 
 | File | Change | Why | Phase |

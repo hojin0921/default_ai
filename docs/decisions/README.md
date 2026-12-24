@@ -36,5 +36,6 @@ Proposed | Accepted | Superseded
 |-----|------|------|
 | [001](001-kickoff-design-first.md) | 킥오프는 질문 → 전체 설계 합의 → docs → Phase Plan | Accepted (phase 번호 유지는 002로 대체) |
 | [002](002-review-before-human-check.md) | Review 뒤 사람 확인 1회 · Stack은 설계와 함께 · 기존 앱 Large | Accepted |
+| [003](003-commit-ai-rules.md) | 새 프로젝트는 AI 규칙·스킬·계획을 커밋 | Accepted |
 
 추측으로 ADR을 대량 생성하지 않는다.

@@ -13,8 +13,8 @@
 - `delivery-phase` / `project-kickoff`에 **Specialist launch** (호스트 spawn, 없으면 Isolation Pass, 오케스트레이터 본문 금지). 작업 크기(Small/Medium/Large)는 `delivery-phase` § Task size
 - `phase-gate`: 전문 에이전트는 mutating `gate.sh` 금지
 - `senior-*` Skill: spawn된 전문가 문단. 세 스킬 경로 동일
-- 게이트 판정은 `scripts/lib/phase_gate.py` 한 곳. 호스트 훅(Cursor `scripts/cursor_hook.py`, Claude Code `scripts/claude_hook.py`)과 git 훅(`.githooks/pre-commit`, `pre-merge-commit`)이 같은 판정을 쓴다
-- 설치: `install-hooks`(git `core.hooksPath` + 호스트 훅 병합), `new-project`(새 폴더로 복사·병합)
+- 게이트 판정은 `scripts/lib/phase_gate.py` 한 곳. 호스트 훅(Cursor `scripts/cursor_hook.py`, Claude Code `scripts/claude_hook.py`)과 git 훅(`.git/hooks/` → `.githooks/pre-commit`, `pre-merge-commit`)이 같은 판정을 쓴다
+- 설치: `install-hooks`(`.git/hooks/`에 git 훅 + 호스트 훅 병합), `new-project`(새 폴더로 복사·병합)
 - 사람 가이드: `guide.md` §0 전체 흐름, §2-2 오케스트레이터 + 전문 에이전트, FAQ에 디자이너/기획자 질문.
 
 ## Application Structure

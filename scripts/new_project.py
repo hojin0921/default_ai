@@ -37,10 +37,23 @@ EXCLUDE_REL = frozenset(
         ".cursor/gate.json",
         ".cursor/handoff.md",
         ".vscode/settings.json",  # regenerated from settings.json.project
-        ".claude/settings.local.json",  # personal Claude Code settings (may hold tokens)
+        ".claude/settings.local.json",  # personal agent settings (may hold tokens)
+        "CLAUDE.local.md",
+        ".cursor/mcp.json",
+        ".codex/config.toml",
+        ".codex/auth.json",
+        ".mcp.json",
+        ".claude/.credentials.json",
+        ".claude/agent-memory-local",
+        ".cursor/chats",
+        ".codex/log",
+        ".codex/sessions",
+        ".codex/history.jsonl",
+        ".agents/mcp_config.json",
         "README.md",  # describes the template; PROJECT_README is used instead
         # Only work inside the template repo itself:
         ".github",
+        ".gitignore.project-local",
         "scripts/_verify_phase_gate.py",
         "scripts/new_project.py",
         "scripts/new-project.sh",
@@ -55,6 +68,8 @@ PLANS_REL = (".cursor", "plans")
 # Only blank templates are copied from .cursor/plans/ (template dev plans stay here).
 PLANS_KEEP = frozenset({".gitkeep", "_template.md", "_design-template.md"})
 PROJECT_GITIGNORE = ".gitignore.project"
+# Added with --local-only: AI rules, skills and plans stay out of the product repo.
+LOCAL_GITIGNORE = ".gitignore.project-local"
 PROJECT_VSCODE_SETTINGS = Path(".vscode") / "settings.json.project"
 
 
@@ -99,6 +114,8 @@ RULES_FILES = frozenset({"AGENTS.md", "CLAUDE.md"})
 RULES_START = "<!-- ai-template:start -->"
 RULES_END = "<!-- ai-template:end -->"
 RULES_NOTE = "<!-- 위의 기존 프로젝트 규칙과 충돌하면 기존 규칙이 우선한다. 이 구역은 new-project가 갱신한다. -->"
+# Filled in by the project inside the template's AGENTS.md; an update carries it over.
+INFO_RE = re.compile(r"<!-- project-info:start -->.*?<!-- project-info:end -->", re.S)
 # Kept (after a backup) so install-hooks merges our hooks into the user's own hooks.
 MERGED_BY_INSTALL = frozenset(
     {".claude/settings.json", ".cursor/hooks.json", ".codex/hooks.json", ".agents/hooks.json"}
@@ -264,11 +281,12 @@ class MergeReport:
             print(f"  백업 위치: {self.backup_root}")
 
 
-def is_template_rules(target: Path, src: Path) -> bool:
-    """`target` is an (older) copy of the template's own rules: same opening, no block."""
-    current = target.read_text(encoding="utf-8", errors="replace")
-    head = src.read_text(encoding="utf-8").splitlines()[:3]
-    return RULES_START not in current and len(head) == 3 and current.splitlines()[:3] == head
+def is_template_rules(current: str, versions: "list[str]") -> bool:
+    """`current` is a copy of one of the template's own versions: same opening, no block."""
+    head = current.splitlines()[:3]
+    return RULES_START not in current and len(head) == 3 and any(
+        v.splitlines()[:3] == head for v in versions
+    )
 
 
 def template_versions(template_root: Path, rel: str) -> "list[str]":
@@ -335,6 +353,30 @@ def remove_template_workflow(template_root: Path, dest: Path, report: MergeRepor
         )
 
 
+def _template_part(text: str) -> str:
+    """The marked template block, or all of `text` without one."""
+    start, end = text.find(RULES_START), text.find(RULES_END)
+    return text[start:end] if 0 <= start < end else text
+
+
+def project_info(text: str) -> "str | None":
+    found = INFO_RE.findall(_template_part(text))
+    return found[0] if len(found) == 1 else None
+
+
+def info_unreadable(text: str) -> bool:
+    """The template block has project info whose markers were damaged: it cannot be moved."""
+    part = _template_part(text)
+    return part != text and project_info(text) is None and (
+        "project-info:" in part or "\n## 프로젝트 정보" in part
+    )
+
+
+def with_project_info(text: str, info: "str | None") -> str:
+    """`text` with its project-info block replaced by `info` (unchanged without one)."""
+    return INFO_RE.sub(lambda _: info, text, count=1) if info else text
+
+
 def merge_rules(current: str, template: str) -> str:
     """`current` (the user's rules) with the template's rules in one marked block."""
     block = f"{RULES_START}\n{RULES_NOTE}\n\n{template.strip()}\n{RULES_END}"
@@ -367,9 +409,11 @@ def apply_project_readme(
 
 
 def apply_project_gitignore(
-    template_root: Path, dest: Path, report: "MergeReport | None" = None
+    template_root: Path, dest: Path, report: "MergeReport | None" = None, *,
+    local_only: bool = False,
 ) -> None:
-    """Replace .gitignore with the copied-project variant (AI files stay local).
+    """Replace .gitignore with the copied-project variant. AI rules, skills and plans are
+    committed; with `local_only` they are ignored too.
 
     An existing project's own .gitignore is kept; only missing lines are appended.
     """
@@ -380,6 +424,11 @@ def apply_project_gitignore(
             file=sys.stderr,
         )
         return
+
+    def wanted(local: bool) -> str:
+        files = [src, template_root / LOCAL_GITIGNORE] if local else [src]
+        return "\n".join(f.read_text(encoding="utf-8") for f in files)
+
     target = dest / ".gitignore"
     reason = unsafe_reason(dest, target)
     if reason is None and target.exists() and not target.is_file():
@@ -392,9 +441,16 @@ def apply_project_gitignore(
         current = target.read_text(encoding="utf-8", errors="surrogateescape")
         have = {line.strip() for line in current.splitlines()}
         missing = []
-        for line in src.read_text(encoding="utf-8").splitlines():
+        # A project that ignores the gate scripts: ones added to the template later stay
+        # ignored too. Lines the user removed in order to share a file are not put back.
+        if "scripts/lib/" in have and "scripts/.gitattributes" not in have:
+            missing.append("scripts/.gitattributes")
+            have.add("scripts/.gitattributes")
+        for line in wanted(local_only).splitlines():
             # `!x` must come after the pattern it re-includes: repeat it when we add one.
             again = line.startswith("!") and bool(missing)
+            if line.startswith("#"):
+                continue  # our notes describe a whole file, not lines added to another
             if line.strip() and (again or line.strip() not in have):
                 missing.append(line)
                 have.add(line.strip())
@@ -409,8 +465,9 @@ def apply_project_gitignore(
         report.appended.extend(missing)
         print(f"적용: {PROJECT_GITIGNORE} → .gitignore (기존 줄 유지, 빠진 줄 {len(missing)}개 추가)")
         return
-    shutil.copy2(src, target)
-    print(f"적용: {PROJECT_GITIGNORE} → .gitignore (AI 파일은 git 제외)")
+    target.write_text(wanted(local_only), encoding="utf-8")
+    kind = "AI 파일은 git 제외" if local_only else "AI 규칙·스킬·계획은 커밋, 게이트 상태·개인 설정은 제외"
+    print(f"적용: {PROJECT_GITIGNORE} → .gitignore ({kind})")
 
 
 def apply_project_docs(
@@ -499,24 +556,38 @@ def copy_template(template_root: Path, dest: Path, report: "MergeReport | None" 
                 return
             # An older copy of the template's own rules is replaced whole, like any other file,
             # except for the lines the user added to it: those move above the template block.
-            old_copy = rel in RULES_FILES and is_template_rules(target, src)
+            old_copy, versions = False, []
+            rules, current = "", ""
             # surrogateescape: non-UTF-8 bytes in the user's file round-trip unchanged.
             enc = {"encoding": "utf-8", "errors": "surrogateescape"}
             added = ""
-            if old_copy:
+            if rel in RULES_FILES:
+                rules, current = src.read_text(encoding="utf-8"), target.read_text(**enc)
+                blank = project_info(rules)
+                rules = with_project_info(rules, project_info(current))
+                if rules == current:
+                    return  # only the project info is filled in
+                if blank and info_unreadable(current):
+                    report.warnings.append(
+                        f"{rel}: 프로젝트 정보의 표시(project-info:start/end)가 깨져 있어 새 양식으로 "
+                        "바꿨습니다. 채워 둔 내용은 백업에서 옮기세요."
+                    )
                 versions = template_versions(template_root, rel)
+                shipped = src.read_text(encoding="utf-8")
+                old_copy = is_template_rules(current, [*versions, shipped])
+            if old_copy:
                 if versions:
-                    versions.append(src.read_text(encoding="utf-8"))
-                    added = user_additions(target.read_text(**enc), versions)
+                    # Every version with today's blank form, so only the user's lines differ.
+                    versions = [with_project_info(v, blank) for v in (*versions, shipped)]
+                    added = user_additions(with_project_info(current, blank), versions)
                 else:
                     report.warnings.append(
                         f"{rel}: 새 규칙으로 덮어썼습니다. 템플릿의 git 이력이 없어 직접 추가한 규칙이 "
                         "있었는지 알 수 없으니, 있었다면 백업에서 옮기세요."
                     )
-            if rel in RULES_FILES and (added or not old_copy):
-                current = target.read_text(**enc)
+            if rel in RULES_FILES:
                 mine = f"{CARRIED_TITLE}\n\n{added}\n" if added else current
-                text = merge_rules(mine, src.read_text(encoding="utf-8"))
+                text = merge_rules(mine, rules) if added or not old_copy else rules
                 if text != current:
                     report.backup(rel)
 
@@ -525,7 +596,8 @@ def copy_template(template_root: Path, dest: Path, report: "MergeReport | None" 
                         shutil.copymode(target, tmp)
 
                     replace_file(target, fill)
-                    (report.carried if added else report.rules_merged).append(rel)
+                    kept = report.backed_up if old_copy else report.rules_merged
+                    (report.carried if added else kept).append(rel)
                 return
             report.backup(rel)
             report.backed_up.append(rel)
@@ -608,6 +680,11 @@ def main(argv: list[str]) -> int:
         nargs="?",
         help="Full path to the new project folder (created if missing).",
     )
+    parser.add_argument(
+        "--local-only",
+        action="store_true",
+        help="Git-ignore the AI rules, skills and plans too (keep them on this computer).",
+    )
     args = parser.parse_args(argv)
 
     dest = expand_path(args.destination) if args.destination else prompt_destination()
@@ -629,7 +706,7 @@ def main(argv: list[str]) -> int:
     print("")
     print(f"복사 중 → {dest}")
     copy_template(ROOT, dest, report)
-    apply_project_gitignore(ROOT, dest, report)
+    apply_project_gitignore(ROOT, dest, report, local_only=args.local_only)
     apply_project_readme(ROOT, dest, report)
     apply_project_docs(ROOT, dest, report)
     apply_project_vscode_settings(ROOT, dest, report)
@@ -677,6 +754,32 @@ def main(argv: list[str]) -> int:
     print("gate status")
     run_gate_status(dest)
 
+    # An older .gitignore keeps its lines, so ask git instead of trusting the option.
+    ai_ignored = subprocess.run(
+        ["git", "-c", "core.fsmonitor=false", "check-ignore", "-q", "--no-index", "AGENTS.md"], check=False
+    ).returncode == 0
+    if ai_ignored and _git_tracked(dest, "AGENTS.md"):
+        commit_hint = (
+            "AI 파일이 이미 커밋돼 있어 .gitignore 에 넣어도 계속 공유됩니다.\n"
+            "     빼려면 git rm -r --cached <경로> 후 커밋하세요 (지난 이력에는 남습니다)."
+        )
+    elif ai_ignored:
+        commit_hint = (
+            "AI 파일(.cursor/, AGENTS.md 등)은 .gitignore 로 제외됩니다 (이 컴퓨터에만 있음).\n"
+            "     팀과 공유하려면 .gitignore 에서 그 줄을 지우세요."
+        )
+    else:
+        commit_hint = (
+            (
+                "첫 커밋에 AI 규칙·스킬도 넣으세요: git add -A && git commit -m \"프로젝트 시작\"\n"
+                if report is None
+                else "추가된 AI 규칙·스킬 파일(.cursor/, AGENTS.md 등)을 git status 로 확인하고 커밋하세요.\n"
+                "     원래 있던 .claude/settings.json 등에 토큰이 있으면 먼저 빼세요.\n"
+            )
+            + "     클론한 사람은 install-hooks 를 한 번 실행합니다. "
+            "공유하지 않으려면 커밋하기 전에 --local-only 로 다시 실행하세요."
+        )
+
     gate_hint = (
         r".\scripts\gate.cmd on"
         if os.name == "nt"
@@ -688,9 +791,9 @@ def main(argv: list[str]) -> int:
 
 다음:
   1. Cursor(또는 사용 도구)에서 위 폴더를 연다
-  2. 사용법은 새 폴더의 guide.md — {dest / "guide.md"} (.gitignore 로 로컬 유지)
+  2. 사용법은 새 폴더의 guide.md — {dest / "guide.md"}
   3. Agent 채팅에서 만들고 싶은 것을 설명하면 킥오프 질문부터 시작한다 (gate는 Large일 때 AI가 켠다. 직접: {gate_hint})
-  4. git push 전 확인: AI 파일(.cursor/, AGENTS.md 등)은 .gitignore 로 제외됨. src/ · docs/ 만 커밋
+  4. {commit_hint}
 """
     )
     return 0

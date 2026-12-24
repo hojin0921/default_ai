@@ -166,7 +166,7 @@ While commit is not allowed, commit-creating git commands (`merge` / `pull` / `c
 `next-phase`는 커밋 잠금을 다시 건다. 커밋하지 않은 변경이 있으면 멈추고 목록을 출력한다 → 목록을 보여 주고 `1. 커밋하고 올게요 / 2. 커밋하지 않고 다음 Phase로 가 주세요`를 묻는다. 2번일 때만 `next-phase --allow-dirty`.
 
 **Chat handoff (토큰 절약 · 권장):** `next-phase` / `approve-plan` writes `.cursor/handoff.md`. Continue in this chat and mention the file in one line. Only when the human wants a new Chat, stop, read that file and show **## 새 Chat handoff**:
-- Gate snapshot (phase/step)
+- Gate snapshot (phase/step) + **다음으로 넘길 내용** (Phase Plan의 같은 절에서 옮긴 것)
 - **Start prompt** (copy-paste fenced block) — **모든 도구**
 - Host-specific line (pick one):
   - **Cursor:** Deeplink from handoff (click → new Chat, confirm send). `sessionStart` hook injects summary.

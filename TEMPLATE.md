@@ -51,7 +51,8 @@ Phase 0 = bootstrap (제품 없이 docs만). 제품 설명이면 킥오프 K1부
 ├── TEMPLATE.md
 ├── README.md
 ├── .env.example / .gitignore / .cursorignore
-├── .gitignore.project   # new-project가 새 프로젝트의 .gitignore로 사용
+├── .gitignore.project   # new-project가 새 프로젝트의 .gitignore로 사용 (AI 규칙·스킬은 커밋)
+├── .gitignore.project-local  # --local-only일 때 덧붙임 (AI 파일도 git 제외)
 ├── .vscode/settings.json, settings.json.project   # .project → 새 프로젝트의 settings.json
 ├── .project-skeleton/   # new-project가 쓰는 빈 README·docs 골격
 ├── .cursor/
@@ -107,5 +108,5 @@ Large: 채팅에서 Plan 승인 (터미널: `on` → (K2 합의 후) `approve-de
 
 ## 사람 가이드
 
-- 사용법 요약: 원본 템플릿 [`guide.md`](guide.md) (권장: `new-project` 스크립트 — `.cursor/gate.json`·템플릿 전용 파일(`.github/`, 자체 검증·new-project 스크립트) 제외 복사, README·docs는 `.project-skeleton/` 빈 양식 (guide.md는 복사, .gitignore로 로컬 유지), `.gitignore.project` → `.gitignore`, `.vscode/settings.json.project` → `.vscode/settings.json` 로 AI 파일 git·탐색기 제외)
+- 사용법 요약: 원본 템플릿 [`guide.md`](guide.md) (권장: `new-project` 스크립트 — `.cursor/gate.json`·템플릿 전용 파일(`.github/`, 자체 검증·new-project 스크립트) 제외 복사, README·docs는 `.project-skeleton/` 빈 양식 (guide.md는 복사), `.gitignore.project` → `.gitignore` 로 AI 규칙·스킬은 커밋하고 게이트 상태·개인 설정은 제외(`--local-only`면 AI 파일 전체 제외), `.vscode/settings.json.project` → `.vscode/settings.json` 로 탐색기에서 AI 파일 숨김)
 - 프롬프트·게이트 상세: `docs/ai/agent-workflow.md`

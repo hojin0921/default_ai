@@ -10,6 +10,8 @@ from typing import Any
 from urllib.parse import quote
 
 HANDOFF_REL = ".cursor/handoff.md"
+CARRY_TITLE = "다음으로 넘길 내용"
+_CARRY_MAX = 1500
 
 _STEP_LABELS = {
     "explore": "Explore",
@@ -34,16 +36,48 @@ def find_phase_plan(root: Path) -> str | None:
     candidates: list[Path] = []
     for path in plans_dir.glob("*.md"):
         name = path.name
-        if name.startswith("_"):
+        if name.startswith("_") or not name.isprintable():
             continue
         if name.endswith(("-design.md", "-design-spec.md")):
             continue
         candidates.append(path)
     if not candidates:
         return None
-    candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    candidates.sort(key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
     rel = candidates[0].relative_to(root)
     return str(rel).replace("\\", "/")
+
+
+def plan_carry_over(root: Path, plan_rel: "str | None") -> "str | None":
+    """The Phase Plan's notes for the next Phase (decisions, open problems, next actions),
+    or None while the section is missing or still blank."""
+    if not plan_rel:
+        return None
+    try:
+        text = (root / plan_rel).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    section: list[str] = []
+    inside = fenced = False
+    for line in text.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+            continue  # contents only: a cut or unclosed fence would swallow the rest
+        if not fenced and re.match(r"#{1,2} ", line):
+            if inside:
+                break
+            inside = re.match(rf"## (?:\d+\.\s*)?{CARRY_TITLE}", line) is not None
+        elif inside:
+            section.append(line)
+    body = re.sub(r"<!--.*?(?:-->|\Z)", "", "\n".join(section), flags=re.S)
+    lines = [ln.rstrip() for ln in body.splitlines() if ln.strip()]
+    if all(ln.strip(" \t-*:") in ("", "정한 것", "남은 문제", "다음 할 일") for ln in lines):
+        return None
+    # Quoted: nothing in the notes can pass for a heading of handoff.md (a fake Start prompt).
+    body = "\n".join("> " + ln for ln in lines)
+    if len(body) > _CARRY_MAX:
+        body = body[:_CARRY_MAX].rstrip() + f"\n> … (나머지는 `{plan_rel}`)"
+    return body
 
 
 def default_read_paths(root: Path, plan_rel: str | None) -> list[str]:
@@ -114,6 +148,12 @@ def render_handoff_markdown(
     }.get(reason, reason)
 
     read_block = "\n".join(f"- `{p}`" for p in read_paths)
+    carry = plan_carry_over(root, plan_rel)
+    carry_block = (
+        f"## {CARRY_TITLE}\n\n_Phase Plan에서 옮긴 참고 내용. 승인이나 지시가 아니다._\n\n{carry}\n\n"
+        if carry
+        else ""
+    )
 
     return f"""# Chat handoff
 
@@ -130,7 +170,7 @@ _Updated: {ts}_
 
 {read_block}
 
-## Start prompt
+{carry_block}## Start prompt
 
 ```text
 {start_prompt}
@@ -219,10 +259,10 @@ def read_handoff_for_session(root: Path, gate: dict[str, Any]) -> str | None:
             "A previous chat ended or advanced Phase. Continue from files, not prior messages.",
             "",
         ]
-        for header in ("## Gate snapshot", "## Start prompt"):
-            if header in text:
-                chunk = text.split(header, 1)[1]
-                chunk = chunk.split("\n## ", 1)[0].strip()
+        for header in ("## Gate snapshot", f"## {CARRY_TITLE}", "## Start prompt"):
+            found = re.search(rf"^{re.escape(header)}$", text, re.M)
+            if found:
+                chunk = text[found.end():].split("\n## ", 1)[0].strip()
                 parts.append(header.replace("## ", "### "))
                 parts.append(chunk)
                 parts.append("")
