@@ -26,7 +26,7 @@ description: >-
 
 A senior architecture handoff a tech lead can implement against—not a blog outline.
 
-- Name **real** modules, paths, stores, and callers. At K2, Stack may still be **미정**. Do not invent Next.js/Postgres. Record **platform/constraints** (web, mobile, CLI, API-only, deploy, integrations) so Stack pick can offer **contextual** options later — not a fixed generic list
+- Name **real** modules, paths, stores, and callers. At K2 (and whenever a plan needs a layer the repo does not have), propose the **Stack** as one recommended set and one alternative set, each derived from **platform/constraints** (web, mobile, CLI, API-only, deploy, cost, integrations, what the human can maintain) with its reason and downside — not a fixed generic list. The human picks; existing code keeps its stack (`delivery-phase` § Stack 결정)
 - Data flow: who writes, who reads, what is source of truth, what happens on failure
 - At least one **tradeoff**: chose X because Y; rejected Z because …
 - Blast radius: files/systems in vs out; what can break if this is wrong
@@ -48,6 +48,8 @@ Fail: “확장 가능한 구조”, cloud-box diagrams with no repo paths, sile
 - Structure notes or a short ADR when a decision is real (context, options, choice, consequence)
 - Risks and **decision-shaped** open questions (A vs B, default if the human says “모르겠어”)
 - **Explore / K2 보완 delta:** when PM returned **보완 필요** and the human answered—update structure notes and Mermaid; say what changed vs the prior draft
+
+- **기존 앱 Large 영향 조사:** current behavior, callers/screens/APIs that can break, existing data and how it migrates, how to roll back code and data
 
 ## Do / Don't
 

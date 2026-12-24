@@ -36,7 +36,7 @@ def find_phase_plan(root: Path) -> str | None:
         name = path.name
         if name.startswith("_"):
             continue
-        if name.endswith("-design.md"):
+        if name.endswith(("-design.md", "-design-spec.md")):
             continue
         candidates.append(path)
     if not candidates:
@@ -175,6 +175,13 @@ def _handoff_snapshot(text: str) -> tuple[int | None, str | None]:
 
 def read_handoff_for_session(root: Path, gate: dict[str, Any]) -> str | None:
     """Compact context for sessionStart hook. Stale handoff (gate moved on) is not injected."""
+    if gate.get("enabled") and gate.get("verify_approved"):
+        return (
+            f"Phase {int(gate.get('phase') or 1)} passed the human check and is waiting for the "
+            "human to commit. When the human says so: run `./scripts/gate.sh next-phase` if the "
+            "Phase Plan has another Phase, or `./scripts/gate.sh off` if this was the last one "
+            "(left on, the gate blocks the next small fix)."
+        )
     path = handoff_path(root)
     if path.is_file():
         text = path.read_text(encoding="utf-8")
@@ -185,6 +192,13 @@ def read_handoff_for_session(root: Path, gate: dict[str, Any]) -> str | None:
             return (
                 "Note: `.cursor/handoff.md` exists but the phase gate is off "
                 "(Small/Medium mode). Ignore its Start prompt; follow the user's request."
+            )
+        if not gate.get("plan_approved"):
+            return (
+                "Note: the phase gate is on but the plan is not approved yet "
+                f"(phase={g_phase}, kickoff_step={gate.get('kickoff_step')}). Do not follow the "
+                "Start prompt in `.cursor/handoff.md`. If `.cursor/plans/` has a file for the "
+                "user's current request, continue from it; otherwise start with its design."
             )
         if h_phase is not None and h_phase != g_phase:
             return (

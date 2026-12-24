@@ -11,7 +11,7 @@ usage() {
 Usage: ./scripts/gate.sh <command> [args]
 
   status                 Show current gate
-  on                     Enable Large (kickoff_step=discover, design not approved)
+  on [phase]             Enable Large from Phase 1 (or the given Phase); clears approvals
   off                    Disable gate (Small work)
   approve-design         design_approved=true, kickoff_step=docs
   kickoff <step>         Set kickoff_step (discover|design|docs|phase_plan|done)
@@ -21,15 +21,16 @@ Usage: ./scripts/gate.sh <command> [args]
   approve-plan-body      senior-pm Plan body approved (this Phase)
   phase-ui true|false    Mark current Delivery Phase UI scope (Plan step)
   approve-design-spec    senior-design visual spec approved (requires phase_has_ui)
-  approve-verify         senior-qa Verify approved (this Phase)
+  approve-verify         Human check passed (this Phase; step review, after Verify + Review)
   advance <step>         Set step (explore|document|plan|implement|verify|review|human_verify)
   allow-commit           Allow git commit (requires verify_approved when enabled)
   deny-commit            Disallow git commit
-  next-phase             phase+=1, step=explore (resets Phase delivery flags; writes .cursor/handoff.md)
+  next-phase             phase+=1, step=explore (resets Phase flags; writes .cursor/handoff.md)
+                         Stops on uncommitted changes; --allow-dirty goes on anyway
   handoff                Regenerate .cursor/handoff.md from current gate (no advance)
   handoff-url            Print cursor deeplink for new Chat (stdout)
 
-Enforcement source of truth: .cursor/gate.json
+Enforcement source of truth: .git/phase-gate.json (.cursor/gate.json is a view)
 EOF
 }
 

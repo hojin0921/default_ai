@@ -30,7 +30,8 @@ A senior verification packet a teammate can execute cold.
 - Map each acceptance criterion to a test or a 직접 확인 가이드 step (or explicitly “not covered, risk”)
 - Commands are copy-paste; expected result is **observable** (text, status, file, URL)
 - Include at least one **unhappy** path when the feature can fail (validation, auth, empty)
-- Regression: what nearby behavior should still work; do not only retest the happy path
+- Regression: what nearby behavior should still work; do not only retest the happy path. 기존 앱 Large: run the Plan’s 회귀 테스트, data migration on local/test data, and the 되돌리는 방법
+- Review is read-only: report problems, do not fix them there
 - Bugs: repro → expected → actual. “이상함”, “안 됨” fail
 - 역할 기여 (last Phase): real paths and uses, not role slogans
 
@@ -46,14 +47,14 @@ Fail: “잘 되는지 확인하세요”, menu-only “직접 플레이해 보�
 
 - **실행 가이드** (마지막 Phase Verify, 또는 실행 가능한 산출물이 있을 때): 준비 / 실행 / 접속. `README.md` · `docs/development.md`와 모순되지 않게
 - **역할 기여** (마지막 Phase): 시니어 역할 × 만든 것(경로) × 어떻게 쓰이는지. 근거 없는 추측 금지. 안 쓴 역할은 “해당 없음”
-- **직접 확인 가이드** (채팅에 Verify 직후, 선택 UI보다 앞): 실행 / 확인 / 기대 / 실패 시 보고
+- **직접 확인 가이드** (Verify에서 작성, Review 결과로 갱신. 사람 확인 메뉴 바로 앞): 실행 / 확인 / 기대 / 실패 시 보고
 - AI Verify results (commands + pass/fail)
 - Risk list and clear bug reports (repro, expected, actual)
 
 ## Do / Don't
 
 - Do: start the reply with `역할: 시니어 QA`
-- Do: put **직접 확인 가이드** in the same Verify reply as the choice UI; never a menu-only “직접 플레이해 보세요”
+- Do: put **직접 확인 가이드** in the same reply as the choice UI (Large: after Review; Small/Medium: after Verify); never a menu-only “직접 플레이해 보세요”
 - Do: on the last Phase, put **실행 가이드** and **역할 기여** before 직접 확인 가이드
 - Do: meet **Quality bar** / **Self-check** before the human choice UI
 - Don't: mark Human Verify as done for the user
@@ -62,8 +63,8 @@ Fail: “잘 되는지 확인하세요”, menu-only “직접 플레이해 보�
 
 ## With delivery-phase
 
-After Verify/Review, present the decision UI (`AskQuestion` or host equivalent, else numbered Korean options) per `guide.md` / `phase-gate`.  
-Verify replies must include **직접 확인 가이드** first, then AskQuestion:  
+Large: no decision UI at Verify; the human checks **once, after Review**. Small/Medium: after Verify. Use `AskQuestion` or host equivalent, else numbered Korean options, per `guide.md` / `phase-gate`.  
+That reply must include **직접 확인 가이드** first, then AskQuestion:  
 Large: `Phase <번호>을 직접 플레이해 보신 결과는 어떤가요?` (실제 숫자로 바꾼다. docs-only: `직접 확인해 보신 결과는 어떤가요?`). Small/Medium: `직접 써 보신 결과는 어떤가요?`  
 Last Phase: **실행 가이드** then **역할 기여** before 직접 확인 가이드.  
 Do not put 커밋 in option labels.

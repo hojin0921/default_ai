@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
@@ -390,7 +391,7 @@ def _run(root: Path) -> None:
         assert p.returncode == 0, (args, p.stderr)
     assert load_gate(root)["step"] == "explore"
     p = gate_cmd("approve-verify")
-    assert p.returncode == 1 and "step=verify" in p.stderr, p.stderr
+    assert p.returncode == 1 and "step=review" in p.stderr, p.stderr
     assert load_gate(root)["verify_approved"] is False
     g_forced = load_gate(root)
     g_forced.update(step="explore", verify_approved=True)
@@ -398,19 +399,25 @@ def _run(root: Path) -> None:
     p = gate_cmd("advance", "review")
     assert p.returncode == 1 and "step=explore" in p.stderr, p.stderr
     assert load_gate(root)["step"] == "explore"
+    # The human checks once, after Review: approve-verify is refused at step=verify.
     g_forced.update(step="verify", verify_approved=False)
     save_gate(g_forced, root)
     p = gate_cmd("approve-verify")
-    assert p.returncode == 0, p.stderr
-    assert load_gate(root)["verify_approved"] is True
+    assert p.returncode == 1 and "after Review" in p.stderr, p.stderr
+    assert load_gate(root)["verify_approved"] is False
     p = gate_cmd("next-phase")
     assert p.returncode == 1 and "step=review" in p.stderr, p.stderr
+    p = gate_cmd("advance", "review")
+    assert p.returncode == 0, p.stderr
+    assert not can_commit(load_gate(root)) and gate_cmd("allow-commit").returncode == 1
+    p = gate_cmd("approve-verify")
+    assert p.returncode == 0 and load_gate(root)["verify_approved"] is True, p.stderr
     assert load_gate(root)["phase"] == g_forced["phase"]
     g_forced.update(step="review", verify_approved=False)
     save_gate(g_forced, root)
     p = gate_cmd("next-phase")
     assert p.returncode == 1 and "verify_approved" in p.stderr, p.stderr
-    print("PASS approve-verify / advance review / next-phase need verify (+ review) step")
+    print("PASS Review needs Verify; approve-verify needs Review; next-phase needs both")
 
     g_open = load_gate(root)
     g_open["allow_commit"] = True
@@ -418,7 +425,7 @@ def _run(root: Path) -> None:
     g_open["phase"] = 1
     g_open["step"] = "review"
     save_gate(g_open, root)
-    p = gate_cmd("next-phase")
+    p = gate_cmd("next-phase", "--allow-dirty")
     assert p.returncode == 0, p.stderr
     after_next = load_gate(root)
     assert after_next["phase"] == 2
@@ -433,7 +440,7 @@ def _run(root: Path) -> None:
     g_closed["phase"] = 2
     g_closed["step"] = "human_verify"
     save_gate(g_closed, root)
-    p = gate_cmd("next-phase")
+    p = gate_cmd("next-phase", "--allow-dirty")
     assert p.returncode == 0, p.stderr
     after_closed = load_gate(root)
     assert after_closed["phase"] == 3
@@ -478,7 +485,24 @@ def _run(root: Path) -> None:
     assert ctx and "stale" in ctx and "### Start prompt" not in ctx
     ctx = read_handoff_for_session(root, {**g_h, "enabled": False})
     assert ctx and "gate is off" in ctx and "### Start prompt" not in ctx
-    print("PASS stale handoff not injected")
+    ctx = read_handoff_for_session(root, {**g_h, "plan_approved": False})
+    assert ctx and "plan is not approved yet" in ctx and "### Start prompt" not in ctx
+    ctx = read_handoff_for_session(root, {**g_h, "step": "review", "verify_approved": True})
+    assert ctx and "gate.sh off" in ctx and "next-phase" in ctx and "### Start prompt" not in ctx
+    print("PASS stale handoff not injected; a passed Phase says how to finish")
+
+    from lib.chat_handoff import find_phase_plan
+
+    plan_tmp = Path(tempfile.mkdtemp())
+    plans = plan_tmp / ".cursor" / "plans"
+    plans.mkdir(parents=True)
+    for age, name in ((40, "shop.md"), (30, "shop-design.md"), (20, "phase1-design-spec.md"), (10, "_template.md")):
+        (plans / name).write_text("x", encoding="utf-8")
+        stamp = time.time() - age
+        os.utime(plans / name, (stamp, stamp))
+    assert find_phase_plan(plan_tmp) == ".cursor/plans/shop.md"
+    shutil.rmtree(plan_tmp, ignore_errors=True)
+    print("PASS handoff names the Phase Plan, not a newer design or design-spec file")
 
     from new_project import should_exclude
 
@@ -557,10 +581,24 @@ def _run(root: Path) -> None:
     assert gate_cmd("advance", "implement").returncode == 0
     assert can_write_code(load_gate(root))
     assert gate_cmd("advance", "verify").returncode == 0
-    p = gate_cmd("advance", "review")
-    assert p.returncode != 0 and "verify_approved" in p.stderr, p.stderr
     p = gate_cmd("next-phase")
     assert p.returncode != 0 and not can_commit(load_gate(root)), p.stderr
+    # Review follows Verify without approval and is read-only until `advance implement`.
+    assert gate_cmd("advance", "review").returncode == 0
+    g = load_gate(root)
+    assert g["step"] == "review" and g["verify_approved"] is False and not can_write_code(g)
+    rc, out, _ = claude_hook({"hook_event_name": "PreToolUse", "tool_name": "Write",
+                              "tool_input": {"file_path": "src/a.py", "content": "x"}})
+    reason = out["hookSpecificOutput"]["permissionDecisionReason"] if out else ""
+    assert _claude_denies((rc, out, "")) and "advance implement" in reason, reason
+    p = gate_cmd("next-phase")
+    assert p.returncode != 0 and "approve-verify" in p.stderr, p.stderr
+    assert gate_cmd("advance", "implement").returncode == 0  # fix a Review finding: no new Plan approval
+    assert can_write_code(load_gate(root))
+    assert gate_cmd("approve-verify").returncode != 0  # fixed code: Verify and Review again
+    assert gate_cmd("advance", "review").returncode != 0
+    assert gate_cmd("advance", "verify").returncode == 0
+    print("PASS Verify -> Review automatic; Review read-only; a fix goes through both again")
     # Going back to Plan (or earlier) needs a new Plan approval; approvals only at step=plan.
     assert gate_cmd("approve-plan-body").returncode != 0
     for back in ("plan", "document", "explore"):
@@ -602,7 +640,8 @@ def _run(root: Path) -> None:
     save_gate(g, root)
     write = {"hook_event_name": "PreToolUse", "tool_name": "Write",
              "tool_input": {"file_path": "src/a.py", "content": "x"}}
-    assert _claude_allows(claude_hook(write)), "fix-forward before approve-verify"
+    assert _claude_allows(claude_hook(write)), "fix-forward during Verify"
+    assert gate_cmd("advance", "review").returncode == 0
     p = gate_cmd("approve-verify")
     assert p.returncode == 0, p.stderr
     assert not can_write_code(load_gate(root))
@@ -637,6 +676,60 @@ def _run(root: Path) -> None:
     assert p.returncode == 0, p.stderr
     assert load_gate(root)["phase"] == phase_off + 1
     print("PASS gate off: approve-verify / next-phase at any step")
+
+    # `on` starts a new Large at Phase 1; `on N` resumes; a bad number changes nothing.
+    for args, phase in ((("on",), 1), (("on", "3"), 3)):
+        g = load_gate(root)
+        g.update(enabled=False, phase=7, step="review", plan_approved=True, verify_approved=True)
+        save_gate(g, root)
+        p = gate_cmd(*args)
+        g = load_gate(root)
+        assert p.returncode == 0 and g["phase"] == phase and g["step"] == "explore", (args, g)
+        assert g["enabled"] and not g["plan_approved"] and not g["verify_approved"], (args, g)
+    for bad in ("0", "-1", "x", "", "²", "9" * 5000):
+        assert gate_cmd("on", bad).returncode == 1, bad
+        assert load_gate(root)["phase"] == 3, bad
+    print("PASS gate on: Phase 1 by default, `on N` resumes")
+
+    # Approvals left over from before `off` must not open commits in the next Large.
+    g = load_gate(root)
+    g.update(enabled=False, step="review", verify_approved=True, plan_body_approved=True)
+    save_gate(g, root)
+    assert gate_cmd("approve-design").returncode == 0
+    assert gate_cmd("allow-commit").returncode == 1 and not can_commit(load_gate(root))
+    # Changing the UI scope needs step=plan and a new Plan approval.
+    g = load_gate(root)
+    g.update(plan_approved=True, step="plan", phase_has_ui=True, plan_body_approved=True)
+    save_gate(g, root)
+    assert gate_cmd("phase-ui", "true").returncode == 0 and load_gate(root)["plan_body_approved"]
+    assert gate_cmd("phase-ui", "false").returncode == 0
+    assert gate_cmd("advance", "implement").returncode != 0
+    g.update(step="implement")
+    save_gate(g, root)
+    assert gate_cmd("phase-ui", "false").returncode == 1 and load_gate(root)["phase_has_ui"]
+    print("PASS leftover approvals and a changed UI scope need approval again")
+
+    # Large on an existing app: one human approval runs this documented set in order.
+    assert gate_cmd("on").returncode == 0
+    for args in (("approve-design",), ("approve-plan",), ("advance", "document"), ("advance", "plan"),
+                 ("phase-ui", "true"), ("approve-plan-body",), ("approve-design-spec",)):
+        p = gate_cmd(*args)
+        assert p.returncode == 0, (args, p.stderr)
+        assert not can_write_code(load_gate(root)), args
+    assert gate_cmd("advance", "implement").returncode == 0
+    g = load_gate(root)
+    assert can_write_code(g) and not can_commit(g) and g["phase"] == 1
+    print("PASS existing-app Large: approval set reaches implement, commit still locked")
+
+    # Projects that were mid-Phase in the old order (human check at Verify) can go on.
+    g = load_gate(root)
+    g.update(step="verify", verify_approved=True, allow_commit=True)
+    save_gate(g, root)
+    assert gate_cmd("advance", "review").returncode == 0
+    assert can_commit(load_gate(root))
+    assert gate_cmd("next-phase", "--allow-dirty").returncode == 0
+    assert load_gate(root)["phase"] == 2
+    print("PASS old-order state (approved at Verify) still reaches the next Phase")
 
     tmp = Path(tempfile.mkdtemp())
     (tmp / ".cursor").mkdir()
@@ -1065,6 +1158,7 @@ def _run_mirror_tests(root: Path) -> None:
     _run_claude_cwd_tests(root)
     _run_dir_write_tests(root)
     _run_blanket_tests(root)
+    _run_next_phase_dirty_tests()
     _run_code_prefix_tests(root)
     _run_code_path_normalize_tests()
     _run_copy_sync_tests()
@@ -1784,6 +1878,66 @@ def _run_copy_sync_tests() -> None:
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("PASS skill/agent copies in sync (.cursor .claude .agents .codex)")
+
+
+def _run_next_phase_dirty_tests() -> None:
+    """next-phase stops on uncommitted changes (it locks commits again) unless --allow-dirty."""
+    repo = _tmp_repo()
+    try:
+        _copy_tooling(repo)
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "--no-verify", "-m", "base")
+
+        def run(*args: str) -> subprocess.CompletedProcess:
+            return subprocess.run(
+                [*resolve_python_argv(), str(repo / "scripts" / "_gate_cli.py"), *args],
+                cwd=str(repo), capture_output=True, encoding="utf-8", errors="replace",
+            )
+
+        def ready() -> int:
+            save_gate(_enabled_gate(step="review", verify_approved=True, allow_commit=True), repo)
+            return load_gate(repo)["phase"]
+
+        # The gate view / handoff are ignored in real projects; ignore them here too.
+        exclude = repo / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(exist_ok=True)
+        exclude.write_text(".cursor/\n__pycache__/\n", encoding="utf-8")
+        phase = ready()
+        assert run("next-phase", "--help").returncode == 1 and load_gate(repo)["phase"] == phase
+        index = repo / ".git" / "index"
+        good = index.read_bytes()
+        index.write_bytes(b"broken")
+        p = run("next-phase")
+        assert p.returncode == 1 and "git status failed" in p.stderr, p.stderr
+        assert load_gate(repo)["phase"] == phase
+        index.write_bytes(good)
+        _git(repo, "config", "status.showUntrackedFiles", "no")
+        (repo / "new.txt").write_text("x", encoding="utf-8")
+        p = run("next-phase")
+        g = load_gate(repo)
+        assert p.returncode == 1 and "new.txt" in p.stderr and "--allow-dirty" in p.stderr, p.stderr
+        assert g["phase"] == phase and can_commit(g), "a stopped next-phase must leave commits open"
+        p = run("next-phase", "--allow-dirty")
+        assert p.returncode == 0 and load_gate(repo)["phase"] == phase + 1, p.stderr
+        (repo / "new.txt").unlink()
+        # Tracked files too: modified, then staged; Korean names stay readable.
+        tracked = repo / "scripts" / "한글.md"
+        tracked.write_text("a", encoding="utf-8")
+        _git(repo, "add", "scripts/한글.md")
+        phase = ready()
+        p = run("next-phase")
+        assert p.returncode == 1 and "한글.md" in p.stderr, p.stderr
+        _git(repo, "commit", "-q", "--no-verify", "-m", "ko")
+        tracked.write_text("b", encoding="utf-8")
+        p = run("next-phase")
+        assert p.returncode == 1 and "한글.md" in p.stderr, p.stderr
+        _git(repo, "checkout", "--", "scripts/한글.md")
+        assert load_gate(repo)["phase"] == phase
+        p = run("next-phase")
+        assert p.returncode == 0 and load_gate(repo)["phase"] == phase + 1, p.stderr
+    finally:
+        shutil.rmtree(repo, ignore_errors=True)
+    print("PASS next-phase stops on uncommitted changes; clean or --allow-dirty goes on")
 
 
 def _run_code_prefix_tests(root: Path) -> None:
@@ -2935,6 +3089,25 @@ def _run_protocol_static_tests() -> None:
     ):
         assert needle in delivery, f"delivery-phase missing {needle}"
     assert "2차 점검" not in delivery, "delivery-phase still requires 2차 점검"
+    for needle in ("### 기존 앱 Large", "**되돌리는 방법:**", "### Stack 결정", "Review에서 고칠 것이 나오면"):
+        assert needle in delivery, f"delivery-phase missing {needle}"
+    assert "파일 1–3개" not in delivery, "Small must not be defined by file count"
+    # One order everywhere: Stack with the design, one human check after Review.
+    for rel in ("AGENTS.md", "CLAUDE.md", "guide.md", "docs/ai/agent-workflow.md", "TEMPLATE.md",
+                ".cursor/rules/01-agent-workflow.mdc", ".cursor/plans/_design-template.md",
+                ".project-skeleton/docs/architecture.md"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for old in ("Stack pick", "구현 직전", "`allow-commit` → `advance review`"):
+            assert old not in text, f"{rel} still describes the old flow: {old}"
+    assert "gate `on`인 Small/Medium은" in delivery
+    rule = (ROOT / ".cursor" / "rules" / "01-agent-workflow.mdc").read_text(encoding="utf-8")
+    assert "gate.sh`(off/approve-design/" in rule, "`on` for Large needs no approval"
+    for rel in ("scripts/_gate_cli.py", "scripts/lib/phase_gate.py", "scripts/_phase_gate_check.py"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for old in ("Verify + approve-verify", "the next Verify.", "After Verify/User Test"):
+            assert old not in text, f"{rel} message describes the old order: {old}"
+    for text in (delivery, kickoff, phase_gate):
+        assert "Stack pick" not in text and "리뷰(Review)로 가 주세요" not in text
     for name in ("AGENTS.md", "CLAUDE.md"):
         rules = (ROOT / name).read_text(encoding="utf-8")
         assert 0 < rules.find("**새 제품인지 먼저 본다.**") < rules.find("**크기를 정한다.**"), name

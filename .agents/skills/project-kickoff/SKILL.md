@@ -28,7 +28,8 @@ The launched agent must meet that role skill’s **Quality bar**.
 ## Instructions
 
 Start every new product with K1, whatever its size. The size is fixed at the end of K1 (**크기 확정**): Large → K2–K4, small → **간이 킥오프**. Do **not** implement app code during kickoff.  
-Do **not** skip to K4. Do **not** write a Phase Plan during K1.
+Do **not** skip to K4. Do **not** write a Phase Plan during K1.  
+This Skill is for a **new product** only. If the repo already has app code, use `delivery-phase` (Large there = § 기존 앱 Large, no kickoff).
 
 **First K1 reply:** show a short friendly **시작 가이드** (`guide.md` §3-0). If they already described the product, use it—do not make them paste the template. Map the first prompt onto §3-0 fields. Skip a field only when the answer is **specific** (who, what done looks like, must-have cut, surface, data/auth, Out). Vague adjectives are holes. Then ask **exactly one** question for the first remaining hole (AskQuestion). If every §3-0 field is already specific, go to the 이해 요약 without extra questions. The 이해 요약 still restates every checklist item. Tone: kind, short, Korean.
 
@@ -74,7 +75,7 @@ K2 diagram: user journey and/or system (who → what → where). Same figure goe
 K4 diagram: Phase 1→N left-to-right (or top-down) with short titles. Same figure goes into the Phase Plan.  
 K3: reuse the agreed K2 diagram in chat; do not invent a new architecture.
 
-K2 option 1 → `./scripts/gate.sh approve-design` then K3.  
+K2 합의(추천 또는 대안 조합) → `./scripts/gate.sh approve-design` then K3.  
 K3 done → `./scripts/gate.sh kickoff phase_plan` then K4 (no choice needed).  
 K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Document → Plan, stop there. Do **not** run `on` together with `approve-plan` (`on` clears `design_approved`).
 
@@ -98,7 +99,7 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Docume
      8. Constraints (deadline, **platform** — web/iOS/Android/CLI/API-only/deploy, must-not) and **Out** (explicitly not building)
      9. Only if it is a game: win/lose and what is fun. Only if visual tone is still unknown and there is UI: look-and-feel in one question (not a brand book)
    - Question count follows remaining holes. A full first prompt may need **0–4** questions; a thin prompt may need more. Cap **16** including follow-ups. Do not pad to a target count.
-   - Do **not** ask frontend/backend/DB languages here. That is **구현 직전** (`delivery-phase` Stack pick — **contextual** options from design). If they already named a stack in the first prompt, record it; otherwise leave Stack as **미정**.  
+   - Do **not** ask frontend/backend/DB languages here. They are proposed with the design at **K2** (간이 킥오프: in the plan) — `delivery-phase` § Stack 결정. If they already named a stack, record it. Do ask what decides it when it is still a hole: platform, deploy target, cost limit, languages the human can maintain.  
 3. Do **not** write `.cursor/plans/` Phase Plan, `docs/` body, or `src/`.
 4. Go to the 이해 요약 only when every checklist item has a specific answer **or** a stated default. Do not end K1 after 4–7 broad questions if holes remain. Do not treat a short question round as permission to leave a hole.  
    Then summarize **every** checklist item (구체 답 또는 명시한 기본값), then the **한눈 그림 블록** (Mermaid + 글 흐름) in this reply, then **크기 확정** below and continue in the same turn without asking. The human corrects a wrong understanding at the next choice. Mark every stated default as `(기본값)` so it is easy to spot.
@@ -119,32 +120,36 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Docume
 
 ### 간이 킥오프 (Medium)
 
-1. `delivery-phase` Medium 에이전트로 **짧은 설계+Plan 한 파일** `.cursor/plans/<short-name>.md`를 만든다: 목표·In/Out, 화면과 흐름, 저장 데이터, (사람이 맡겼으면) 제안 Stack, 파일·순서, 테스트, 직접 확인 가이드 초안. 화면이 있으면 `senior-design` 짧은 스펙 포함. K2 설계 파일·K3·K4를 따로 만들지 않는다.
+1. `delivery-phase` Medium 에이전트로 **짧은 설계+Plan 한 파일** `.cursor/plans/<short-name>.md`를 만든다: 목표·In/Out, 화면과 흐름, 저장 데이터, **제안 Stack**(추천 조합과 이유, 대안 한 줄. 사람이 말한 언어가 있으면 그것), 파일·순서, 테스트, 직접 확인 가이드 초안. 화면이 있으면 `senior-design` 짧은 스펙 포함. K2 설계 파일·K3·K4를 따로 만들지 않는다.
 2. **한눈 그림** + **지금 볼 곳** 뒤에 묻는다 (승인 1회): `1. 이대로 만들기` / `2. 수정` / `3. 보류` / `4. Large로 나눠서 진행`.
    - 4 → `./scripts/gate.sh on` 후 K2. 이 파일 내용을 설계 초안의 입력으로 쓴다.
-3. 승인 후 Stack pick (사람이 맡겼으면 계획의 `제안 Stack`대로, 다시 묻지 않음) → 구현 → 검증(`senior-qa` ∥ `senior-security` 1회) → 결과 확인 1회. `docs/product.md`·`docs/architecture.md`·README는 구현과 함께 짧게 채운다.
+3. 승인 = 제안 Stack도 확정. 다시 묻지 않고 `docs/architecture.md`에 적은 뒤 → 구현 → 검증(`senior-qa` ∥ `senior-security` 1회) → 결과 확인 1회. `docs/product.md`·`docs/architecture.md`·README는 구현과 함께 짧게 채운다.
 4. 도중에 서버·로그인·스키마나 두 번째 Phase가 필요해지면 멈추고 `크기 올림`을 묻는다.
 
 ### K2 Design (Large)
 
-1. Launch **`senior-architect`** (structure, data, boundaries). Then **`senior-pm`** — **설계 검수** (`delivery-phase` § Explore design review와 동일: verdict · 보완 질문 · architect delta · PM 재검수). If the product has **UI**, launch **`senior-design`** for UX outline (flows, screen list — not final Implement spec). Orchestrator does not write K2 body.
+1. Launch **`senior-architect`** (structure, data, boundaries). Then **`senior-pm`** — **설계 검수** (`delivery-phase` § Explore design review와 동일: verdict · 보완 질문 · architect delta · PM 재검수). The architect also proposes the **Stack**: 추천 조합 1개와 대안 조합 1개 (`delivery-phase` § Stack 결정); the PM review checks them against Constraints. If the product has **UI**, launch **`senior-design`** for UX outline (flows, screen list — not final Implement spec). Orchestrator does not write K2 body.
 2. Create `.cursor/plans/<short-name>-design.md` from `.cursor/plans/_design-template.md` from specialist output.  
-   **Stack:** if K1 already named languages, copy them. Otherwise **미정** (구현 직전 사람 선택). Do not invent Next.js/Postgres here.
+   **Stack:** if the human already named languages, copy them (no alternative). Otherwise fill 추천 and 대안 with reason, downside and cost/deploy difference. The human picks one in the menu below; nothing is final before that.
 3. Do **not** write Phase Plan (`_template.md`) or fill `docs/` yet.
 4. End with the **한눈 그림**, then **지금 볼 곳** (path + how to open), then:
 
    AskQuestion prompt: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 .cursor/plans/<short-name>-design.md 를 연 뒤 어떻게 할까요?`
 
-   1. 이 전체 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요  
-      → `./scripts/gate.sh approve-design`, then K3 and K4 Draft  
-   2. 설계 내용을 수정해 주세요 (문서화는 아직 하지 않음)  
-   3. 지금은 보류할게요  
+   1. 추천 조합(<이름>)으로 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요  
+      → 설계 파일 Stack에 확정 표시, `./scripts/gate.sh approve-design`, then K3 and K4 Draft  
+   2. 대안 조합(<이름>)으로 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요  
+      → 설계 파일의 Stack과 그에 따라 달라지는 구조를 대안으로 고친 뒤 1과 같다  
+   3. 설계 내용을 수정해 주세요 (문서화는 아직 하지 않음)  
+   4. 지금은 보류할게요  
+
+   Put a short comparison (조합 / 이유 / 단점 / 비용·배포) right above the menu. If the human already named the stack, drop option 2. If they type another combination, revise the design for it and show the menu again.
 
 ### K3 Docs
 
 1. Write agreed design into `docs/` (no guesswork beyond the design file):
    - `docs/product.md` (users, must-have, journeys, Out)
-   - `docs/architecture.md` (structure, data, boundaries, integrations, Stack if already chosen else **미정**; include the K2 mermaid)
+   - `docs/architecture.md` (structure, data, boundaries, integrations, the **Stack agreed at K2**; include the K2 mermaid)
    - `docs/security.md` if security decisions exist (no secrets)
    - `docs/README.md` status
    Leave development/testing/deployment TODO if unknown.

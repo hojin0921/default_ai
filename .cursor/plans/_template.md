@@ -1,6 +1,7 @@
 # Plan: <!-- 짧은 제목 -->
 
-<!-- 킥오프 K4에서만 작성. 선행: K1 질문 → K2 전체 설계 합의 → K3 docs. -->
+<!-- 새 제품: 킥오프 K4에서 작성. 선행: K1 질문 → K2 전체 설계 합의 → K3 docs.
+     기존 앱 Large: 영향 조사 뒤 이 파일 하나에 설계와 계획을 함께 쓴다 (`delivery-phase` § 기존 앱 Large). -->
 
 ## Goal
 
@@ -10,6 +11,15 @@
 
 - In:
 - Out:
+
+## 기존 앱 변경 (기존 앱 Large만. 새 제품이면 이 절을 지운다)
+
+- 지금 동작 → 바뀔 동작:
+- 기존 기능 영향 (깨질 수 있는 화면·API·호출부):
+- 데이터 (스키마 변경, 이미 있는 데이터를 옮기는 방법. 없으면 “데이터 변경 없음”):
+- 되돌리는 방법 (코드 / 데이터 각각):
+- 회귀 테스트 (그대로 동작해야 하는 것과 확인 방법):
+- Stack (지금 코드의 값. 새 레이어가 필요하면 추천·대안):
 
 ## Task Size
 
@@ -51,8 +61,9 @@ Phase 0(bootstrap)과 별개. 제품 개발은 Phase 1부터.
   - [ ] 3 Plan (상세) → Human approve
   - [ ] 4 Implement
   - [ ] 5 Verify (AI + **`senior-security` Phase diff** + User Test Guide)
-  - [ ] 6 Review → Human Verify
+  - [ ] 6 Review
   - [ ] (마지막 Phase만) Review: **`senior-security` branch 전체**
+  - [ ] Human Verify (직접 확인 1회) → 사람이 커밋
 - Docs to update:
 - Changes (files):
 - 한눈 그림 (3단계 Plan에서 이 Phase 작업 순서 Mermaid를 채팅에도 넣음):
@@ -90,8 +101,9 @@ Phase 0(bootstrap)과 별개. 제품 개발은 Phase 1부터.
   - [ ] 3 Plan (상세) → Human approve
   - [ ] 4 Implement
   - [ ] 5 Verify (AI + **`senior-security` Phase diff** + User Test Guide)
-  - [ ] 6 Review → Human Verify
+  - [ ] 6 Review
   - [ ] (마지막 Phase만) Review: **`senior-security` branch 전체**
+  - [ ] Human Verify (직접 확인 1회) → 사람이 커밋
 - Docs to update:
 - Changes (files):
 - 한눈 그림 (3단계 Plan에서 이 Phase 작업 순서 Mermaid를 채팅에도 넣음):
@@ -170,4 +182,4 @@ Phase 0(bootstrap)과 별개. 제품 개발은 Phase 1부터.
 
 Draft | **Approved** | In Progress (Phase N · step K/6) | Done
 
-<!-- 강제 검사 진실 원천은 Status가 아니라 .cursor/gate.json (채팅 선택→./scripts/gate.sh) -->
+<!-- 강제 검사 진실 원천은 Status가 아니라 .git/phase-gate.json (채팅 선택→./scripts/gate.sh) -->

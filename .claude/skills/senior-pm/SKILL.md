@@ -33,7 +33,8 @@ A senior planning handoff a team could build a slice from—not a vision paragra
 - Acceptance criteria are **observable** (user can see X / API returns Y / file Z exists). “잘 됨”, “편리함” fail
 - In/Out is sharp enough to reject a drive-by feature in Implement
 - K1 questions must **change the design** (users, cut, platform, auth/data, empty/error, Out). “앱 이름”, “좋은 기능 추천” only is a fail
-- Do **not** pick frontend/backend/DB at K1 unless the human already named them. Stack pick is **구현 직전** (`delivery-phase`)
+- Do **not** pick frontend/backend/DB at K1 unless the human already named them. The Stack is proposed at **K2** with the design and chosen by the human there (`delivery-phase` § Stack 결정). At K2 review, check that the recommended and alternative sets fit the Constraints
+- **기존 앱 Large** plan: 지금 동작 → 바뀔 동작, 기존 기능 영향, 데이터 이전, 되돌리는 방법, 회귀 테스트 are all filled (or “없음” with a reason)
 - K1 must cover the kickoff **checklist** in `project-kickoff` (or a stated default per hole). Ending after 4–7 broad questions with gaps is a fail
 - Vague answers get **one same-topic follow-up** (max two) before the next topic; still one question per message
 - After the checklist is filled (or the question cap), propose a default MVP if still vague—do not stall

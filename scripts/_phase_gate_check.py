@@ -43,7 +43,8 @@ def main() -> int:
         "phase-gate: commit blocked.\n"
         f"  enabled={gate.get('enabled')} plan_approved={gate.get('plan_approved')} "
         f"phase={gate.get('phase')} step={gate.get('step')} allow_commit={gate.get('allow_commit')}\n"
-        f"  After Verify/User Test: chat pick 통과 (Agent runs {gate_cli_hint()} allow-commit),\n"
+        f"  After Review and the human check: chat pick 통과 (Agent runs {gate_cli_hint()}\n"
+        f"  approve-verify, then allow-commit),\n"
         f"  or run that CLI, then git commit yourself.\n"
         f"  Or Small work: {gate_cli_hint()} off",
         file=sys.stderr,

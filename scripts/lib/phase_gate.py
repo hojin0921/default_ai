@@ -102,7 +102,7 @@ DEFAULT_GATE: dict[str, Any] = {
     "step": "explore",
     "kickoff_step": "done",
     "allow_commit": False,
-    "note": "승인 지점(설계·전체 계획·상세 Plan·직접 확인·Phase 마무리)은 사람 결정으로만 통과. 채팅 선택→Agent가 gate CLI 대행 (macOS/Linux: ./scripts/gate.sh, Windows: .\\scripts\\gate.cmd 또는 python scripts/_gate_cli.py), 또는 사람이 동일 명령 실행. Agent는 이 파일을 직접 수정하지 않는다.",
+    "note": "승인 지점(설계·전체 계획·상세 Plan·Review 뒤 사람 확인)은 사람 결정으로만 통과. 채팅 선택→Agent가 gate CLI 대행 (macOS/Linux: ./scripts/gate.sh, Windows: .\\scripts\\gate.cmd 또는 python scripts/_gate_cli.py), 또는 사람이 동일 명령 실행. Agent는 이 파일을 직접 수정하지 않는다.",
 }
 
 # Used when gate state exists but cannot be read: everything locked until a gate CLI
@@ -691,8 +691,8 @@ def can_write_code(gate: dict[str, Any]) -> bool:
     if not gate.get("plan_approved"):
         return False
     step = gate.get("step")
-    if step not in ("implement", "verify", "review"):
-        return False
+    if step not in ("implement", "verify"):
+        return False  # review reads verified code: advance implement to change it
     if step == "implement":
         if not gate.get("plan_body_approved"):
             return False
@@ -760,14 +760,7 @@ def can_advance_to(gate: dict[str, Any], target_step: str) -> tuple[bool, str]:
             return (
                 False,
                 f"advance review blocked: step={current}; Review only follows Verify "
-                "(advance verify, senior-qa, approve-verify first).",
-            )
-        if not gate.get("verify_approved"):
-            return (
-                False,
-                "advance review blocked: verify_approved=false. "
-                "Launch senior-qa in Verify (tests + 직접 확인 가이드), then "
-                "./scripts/gate.sh approve-verify when the human approves.",
+                "(advance verify, senior-qa and senior-security first).",
             )
         return True, ""
 
@@ -792,15 +785,20 @@ def code_write_block_hint(gate: dict[str, Any]) -> str:
     if not gate.get("plan_approved"):
         return "Whole Phase Plan not approved (approve-plan)."
     step = gate.get("step")
-    if step not in ("implement", "verify", "review"):
-        return f"step={step}; code only in implement, or verify before approve-verify."
+    if step in ("review", "human_verify") and not gate.get("verify_approved"):
+        return (
+            f"step={step}; Review reads verified code. To fix something, run "
+            "./scripts/gate.sh advance implement first, then Verify and Review again."
+        )
+    if step not in ("implement", "verify", "review", "human_verify"):
+        return f"step={step}; code only in implement or verify."
     if step == "implement" and not gate.get("plan_body_approved"):
         return "plan_body_approved=false; senior-pm Plan + approve-plan-body first."
     if gate.get("verify_approved"):
         return (
             "verify_approved=true: Verify already approved this code. To change it, run "
             "./scripts/gate.sh advance implement first (clears verify_approved and "
-            "allow_commit), then Verify + approve-verify again."
+            "allow_commit), then Verify, Review and approve-verify again."
         )
     if gate.get("phase_has_ui") and not gate.get("design_spec_approved"):
         return "design_spec_approved=false; senior-design spec + approve-design-spec first."

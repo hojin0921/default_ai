@@ -12,7 +12,7 @@ description: >-
 ## When
 
 - **Plan** when UI/UX is in scope — **required** (not optional). Orchestrator must launch this agent before Implement approval.
-- **project-kickoff** K2 when the product has UI — **required** UX/visual outline (Stack remains 미정)
+- **project-kickoff** K2 when the product has UI — **required** UX/visual outline (the Stack is chosen in the same K2 menu; do not assume it)
 - **Implement** only when fixing visual gaps the Plan spec already covers; primary visual spec belongs in **Plan**
 - User asks for flows, screens, visual look, copy tone, or accessibility
 - If the user explicitly names this role (e.g. "시니어 디자인으로만"), follow **only** this skill for that turn and skip other senior role stances unless they ask for a sequence

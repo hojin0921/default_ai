@@ -6,7 +6,7 @@ alwaysApply: true
 # Agent Workflow
 
 역할: AI = 작업 크기에 맞는 단계 초안. Small은 Implement→Verify, Medium은 짧은 Explore/Plan 후 구현, Large만 Explore→Document→Plan→Implement→Verify→Review.
-사람 = 목표·중요 결정·필수 승인 지점(K2 설계·K4 전체 계획·Phase 상세 Plan·직접 확인·Phase 마무리)·사용자 테스트·최종 판단. 나머지 단계는 승인 없이 이어서 진행한다 (`delivery-phase` § 사람 승인 지점). 사람 결정을 대신하지 않는다.
+사람 = 목표·중요 결정·필수 승인 지점(K2 설계·K4 전체 계획·Phase 상세 Plan·Review 뒤 사람 확인 1회)·사용자 테스트·최종 판단. 나머지 단계는 승인 없이 이어서 진행한다 (`delivery-phase` § 사람 승인 지점). 사람 결정을 대신하지 않는다.
 기본값: 이미 있는 동작을 바로잡으면 **Small**, 없던 기능을 추가하면 파일 하나여도 **Medium**(계획을 보여 주고 승인받기 전에는 코드 금지). 앱 코드가 아직 없는 저장소에서 앱·웹페이지·도구를 만들어 달라면 작아도 기능 추가가 아니라 **새 제품**이다: `project-kickoff` K1부터 하고 K1 끝에 정한다(작으면 **간이 킥오프** = Medium, 아니면 **Large**). 애매하면 한 단계 위. 속도를 위해 품질(Quality bar·테스트·직접 확인)을 낮추지 않는다.
 
 ## Phase 0 (조건부 · bootstrap)
@@ -18,7 +18,7 @@ Phase 0 ≠ Delivery Phase. 제품 개발 Phase는 1부터.
 
 ## Task Size
 
-작업의 첫 응답에 `크기: Small | Medium | Large — <이유 한 줄>`을 쓴다 (Small도).
+파일을 바꾸는 작업이면 첫 응답에 `크기: Small | Medium | Large — <이유 한 줄>`을 쓴다 (Small도). 질문·검토·조사에는 쓰지 않는다.
 크기별 단계·에이전트·보안 횟수·승인의 기준은 `delivery-phase` Skill § Task size (원문). 요약:
 
 - **Small**: Implement → Verify. spawn 없음, `senior-dev`/`senior-qa` Quality bar는 유지, 보안은 민감 변경일 때만 1회, 승인 1회 (긴 Plan 금지)
@@ -26,7 +26,8 @@ Phase 0 ≠ Delivery Phase. 제품 개발 Phase는 1부터.
 - **Large / 프로젝트 킥오프**:
   1) 킥오프 K1 질문 → K2 전체 설계 **사람 합의** → K3 docs → K4 Phase Plan Draft → **사람 승인** (K1→K2, K3→K4는 자동)
   2) 각 Delivery Phase는 아래 **6단계**를 순서대로 (특히 Phase 1 필수)
-  3) Phase Human Verify 후에만 다음 Phase
+  3) Phase Human Verify(Review 뒤 사람 확인 1회) 후에만 다음 Phase
+- **기존 앱 Large** (이미 있는 앱의 스키마·로그인·아키텍처 변경, 여러 Phase): 킥오프 없이 영향 조사 → 설계+계획 한 파일 **사람 승인 1회** → 구현. 절차: `delivery-phase` § 기존 앱 Large
 
 Large·킥오프는 승인 없이 구현하지 않는다.
 “어떤 프로젝트/필수 기능” 설명 요청은 킥오프로 보고 한 번에 전부 구현하지 않는다.
@@ -37,7 +38,7 @@ Large·킥오프는 승인 없이 구현하지 않는다.
 
 1. K1 질문 라운드 (Phase Plan·docs 본문·코드 금지). 첫 응답에 `guide.md` §3-0 시작 가이드. 첫 프롬프트가 §3-0을 구체적으로 채웠으면 그 항목은 건너뛰고, **빈·흐린 칸만 질문 하나씩**. 흐린 답은 같은 주제 후속. 이해 요약에 한눈 그림.
    K1 끝에 크기 확정. 작으면 `project-kickoff` § 간이 킥오프로 가고 아래 2–5는 하지 않는다. Large면 꺼진 gate를 Agent가 `on` 한 뒤 2로.
-2. K2 전체 설계 초안 (`.cursor/plans/<name>-design.md`) → 사람 합의
+2. K2 전체 설계 초안 (`.cursor/plans/<name>-design.md`, Stack 추천·대안 조합 포함) → 사람 합의
 3. K3 합의 내용을 `docs/`에 기록
 4. K4 Phase Plan Draft (`.cursor/plans/`, `_template.md`) → 승인 전 구현 금지
 5. 승인 후 **Phase 1부터 6단계**. 다음 Phase 임의 진행 금지
@@ -50,8 +51,8 @@ Small/Medium은 위 Task Size를 따른다. **Large** Delivery Phase(Phase 1부�
 2. **Document** — 이해한 내용을 관련 `docs/`·필요 시 README에 반영 (추측으로 TODO를 채우지 않음). 기초 product/architecture는 킥오프 K3. Delivery Document는 변경분. **한눈 그림** (Explore와 같거나 변경분). 끝나면 **승인 없이 Plan으로**
 3. **Plan** — 이 Phase를 어떻게 구현할지 상세 계획(변경 파일·순서·테스트·User Test Guide 초안). **UI Phase면 `senior-pm` → `senior-design` 시각 스펙 필수.** Status 반영 후 **사람 승인 대기**. 승인 전 구현 금지
 4. **Implement** — **`senior-dev`만** 코드. UI면 디자인 스펙 준수. 승인한 이 Phase 범위만 최소 변경으로 구현. 실행 가능하면 **실행 가이드**(채팅 + README/`docs/development.md`). 끝나면 **승인 없이 Verify로**
-5. **Verify** — **`senior-qa`** ∥ (코드 Phase) **`senior-security`** 1차 **병렬** → (Large) 1차 통과 시 **최종 재점검**, 보류 시 수정·재점검 후 최종 재점검 / (Medium) 1회: 차수마다 **`## 보안 점검 시작`** 알림 후 점검 → **`## 보안 점검 완료`**·결과. 생략 시 **`## 보안 점검 생략`**. 순서: 보안 점검 결과(최종 재점검 통과) → (마지막 Phase면 실행 가이드·역할 기여) → 직접 확인 가이드.
-6. **Review** — **`senior-qa`** → **`senior-architect`**. **마지막 Phase**는 **`senior-security`**로 branch 전체 보안 게이트 후 **Human Verify** 대기
+5. **Verify** — **`senior-qa`** ∥ (코드 Phase) **`senior-security`** 1차 **병렬** → (Large) 1차 통과 시 **최종 재점검**, 보류 시 수정·재점검 후 최종 재점검 / (Medium) 1회: 차수마다 **`## 보안 점검 시작`** 알림 후 점검 → **`## 보안 점검 완료`**·결과. 생략 시 **`## 보안 점검 생략`**. 보안 라운드를 통과하면 **승인 없이 Review로**
+6. **Review** — **`senior-qa`** → **`senior-architect`**. 코드 쓰기 금지. 고칠 것이 나오면 `advance implement`로 돌아가 고치고 Verify부터 다시 (최대 2회). **마지막 Phase**는 **`senior-security`**로 branch 전체 보안 게이트. 그다음 (마지막 Phase면 실행 가이드·역할 기여) → 직접 확인 가이드 → **Human Verify** 대기 (Phase에서 한 번)
 
 “다음 Phase 진행” 전에는 Phase N+1의 Explore도 시작하지 않는다.
 Phase 보고: 변경 요약, docs 갱신, 검증 결과, User Test Guide, 실행 가이드(해당 시), 역할 기여(마지막 Phase), 리뷰, 남은 이슈, 다음 Phase 한 줄 예고.
@@ -69,7 +70,7 @@ Phase 보고: 변경 요약, docs 갱신, 검증 결과, User Test Guide, 실행
 
 - 승인된 **현재 Phase** (또는 Small 범위)만 구현
 - Implement 후 실행 가능하면 **실행 가이드** (채팅 + README/`docs/development.md`)
-- Verify에 **보안 점검 시작/완료·결과**(`senior-security`)와 **직접 확인 가이드** 포함 (선택 UI보다 앞). 침묵 보안 점검 금지.
+- Verify에 **보안 점검 시작/완료·결과**(`senior-security`) 포함. **직접 확인 가이드**는 사람 확인 메뉴 바로 앞 (Large는 Review 뒤, Small/Medium은 Verify 뒤). 침묵 보안 점검 금지.
 - Review: 마지막 Phase는 **`senior-security` branch 전체** 후 Human Verify
 - Review 후 사람 검수까지가 Phase 완료 조건
 
@@ -77,10 +78,11 @@ Phase 보고: 변경 요약, docs 갱신, 검증 결과, User Test Guide, 실행
 
 - Large일 때 진실 원천은 `.git/phase-gate.json` 미러다 (보기용 `.cursor/gate.json`, plan Status 마크다운이 아님).
 - Agent는 `gate.json`을 **직접** 수정하지 않는다 (Write/StrReplace/Delete·리다이렉트 금지).
-- 자동 구간의 `kickoff phase_plan`·`advance document`·`advance plan`·`phase-ui`·`advance verify`는 해당 단계가 끝나면 **묻지 않고** 실행한다. 단계와 산출물은 건너뛰지 않는다.
-- 승인 지점의 `./scripts/gate.sh`(on/off/approve-design/approve-plan/approve-plan-body/approve-design-spec/advance implement/approve-verify/advance review/allow-commit/next-phase)는 **이번 사용자 메시지의 명시적 채팅 선택/승인**이 있을 때만 실행한다. 선택→명령은 1:1(또는 메뉴에 명시된 한 세트). 애매하면 재질문하고 실행하지 않는다.
+- 자동 구간의 `kickoff phase_plan`·`advance document`·`advance plan`·`phase-ui`·`advance verify`·`advance review`는 해당 단계가 끝나면 **묻지 않고** 실행한다. 단계와 산출물은 건너뛰지 않는다. 꺼져 있는 게이트를 Large에서 켜는 `on`과, 승인된 Plan 안에서 Verify·Review 지적을 고치러 돌아가는 `advance implement`도 묻지 않는다.
+- 승인 지점의 `./scripts/gate.sh`(off/approve-design/approve-plan/approve-plan-body/approve-design-spec/advance implement(Phase에서 처음)/approve-verify/allow-commit/next-phase)는 **이번 사용자 메시지의 명시적 채팅 선택/승인**이 있을 때만 실행한다. 선택→명령은 1:1(또는 메뉴에 명시된 한 세트). 애매하면 재질문하고 실행하지 않는다.
 - 승인 지점마다 선택 UI를 제시한다: **`AskQuestion`이 있으면 한글 옵션 클릭 카드(우선)**, 없으면 `guide.md` §4의 **한글 번호 텍스트**로 대체. 선택 전에는 게이트를 전진·구현하지 않는다. 사람은 동일 명령을 터미널에서 직접 실행해도 된다.
-- 검증 후 메뉴에 커밋 항목을 넣지 않는다. 통과 선택 시 `allow-commit`만 대행하고, `git commit`은 사람이 직접 한다.
+- 사람 확인을 통과하고 커밋한 뒤 사람이 “다음”이라고 하면 `./scripts/gate.sh next-phase`, 마지막 Phase라 “끝”이라고 하면 `./scripts/gate.sh off`를 실행한다 (Windows Agent는 `python scripts/_gate_cli.py`). 켜 둔 채 끝내면 다음 작은 수정이 막힌다.
+- 사람 확인 메뉴에 커밋 항목을 넣지 않는다. 통과 선택 시 `allow-commit`만 대행하고, `git commit`은 사람이 직접 한다.
 - 커밋은 `allow_commit` 필요 (`./scripts/install-hooks.sh` 후 pre-commit).
 
 ## Skills (템플릿)
@@ -93,7 +95,7 @@ Phase 보고: 변경 요약, docs 갱신, 검증 결과, User Test Guide, 실행
 ### 역할 (시니어 에이전트)
 - `senior-architect` / `senior-pm` / `senior-design` / `senior-dev` / `senior-qa` / `senior-security`
 - 오케스트레이터는 `delivery-phase` Role map대로 **전문 에이전트를 띄운다**. 응답 첫 줄에 `역할: 시니어 ○○`.
-- **건너뛰기 금지 (Large):** UI Phase **`senior-design` 필수**. 코드 Phase Verify는 **1차 → (통과면 최종 재점검 | 보류면 수정·재점검 → 최종 재점검)**. **최종 재점검 통과** 전 `approve-verify` 금지. 1차 통과 뒤 **2차 확인 스캔은 하지 않는다**. gate enabled 시 단계 순서를 건너뛰거나 **`approve-plan-body`·`approve-verify`** 등 필수 승인이 없으면 advance·코드·커밋 차단. Small/Medium은 `delivery-phase` § Task size.
+- **건너뛰기 금지 (Large):** UI Phase **`senior-design` 필수**. 코드 Phase Verify는 **1차 → (통과면 최종 재점검 | 보류면 수정·재점검 → 최종 재점검)**. **최종 재점검 통과** 전 `advance review`·`approve-verify` 금지. 1차 통과 뒤 **2차 확인 스캔은 하지 않는다**. gate enabled 시 단계 순서를 건너뛰거나 **`approve-plan-body`·`approve-verify`** 등 필수 승인이 없으면 advance·코드·커밋 차단. Small/Medium은 `delivery-phase` § Task size.
 - Quality bar는 해당 `senior-*` Skill. 피상적 요약으로 단계를 끝내지 않는다.
 - 사용자가 역할을 명시하면(**시니어 ○○로만** 등) 그 에이전트만 띄운다 (`guide.md` §2-3).
 - 상세: `docs/ai/agent-workflow.md` 「역할 Skill」
