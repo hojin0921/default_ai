@@ -3413,12 +3413,22 @@ def _run_protocol_static_tests() -> None:
     for text in (claude, cursor_rule):
         assert "**크기를 정한다.**" not in text and "K4" not in text and len(text.encode()) < 2500
     # Small/Medium read the common file only; every section others name exists in one place.
-    assert len(common.encode()) < 17000 and "`large.md`를 모두 읽은 뒤" in common
-    for title in ("Task size", "Specialist launch", "Stack 결정", "결과 확인", "보안 점검 알림", "Quality", "마무리 기록"):
+    assert len(common.encode()) < 19500 and "`large.md`를 모두 읽은 뒤" in common
+    for title in ("Task size", "Specialist launch", "Stack 결정", "결과 확인", "보안 점검 알림", "계획 문서", "Quality", "마무리 기록"):
         assert f"\n### {title}" in common and f"\n### {title}" not in large, title
     for title in ("기존 앱 Large", "사람 승인 지점", "Role map", "Explore design review", "Security review",
                   "Specialist gate map", "Step order", "Gate"):
         assert f"\n### {title}" in large and f"\n### {title}" not in common, title
+    # A small product built in steps stays small; plan files have limits set in one place.
+    for text in (common, kickoff):
+        assert "최대 3단계" in text and "한 Phase로 끝남" not in text, "small kickoff must allow steps"
+    assert "`wc -l`" in common and "빈 곳을 남긴 채 승인을 묻지 않는다" in common and "전제와 위험은 승인 전에" in common
+    for role in ("senior-pm", "senior-architect", "senior-design"):
+        text = (ROOT / ".cursor" / "skills" / role / "SKILL.md").read_text(encoding="utf-8")
+        assert "`delivery-phase` § 계획 문서" in text, role
+    for name in ("_template.md", "_design-template.md"):
+        text = (ROOT / ".cursor" / "plans" / name).read_text(encoding="utf-8")
+        assert text.index("## 요약") < text.index("\n## ", text.index("## 요약") + 1), name
     # Security rounds: skipping needs every condition; sensitive changes keep two rounds.
     for needle in ("통과한 뒤 코드가 바뀌면 그 통과는 무효다", "애매하면 민감 변경으로 본다", "생략할 수 있는 것은 아래뿐이다"):
         assert needle in large, needle

@@ -31,6 +31,7 @@ A senior architecture handoff a tech lead can implement against—not a blog out
 - At least one **tradeoff**: chose X because Y; rejected Z because …
 - Blast radius: files/systems in vs out; what can break if this is wrong
 - Security/data: authn/z, secrets, PII—only from evidence; say “unknown” rather than invent
+- Design files stay inside the line limits of `delivery-phase` § 계획 문서. A delta edits the body; it is not appended as a new section
 - Mermaid: 5–12 nodes, labels a human can scan in 10 seconds
 
 Fail: “확장 가능한 구조”, cloud-box diagrams with no repo paths, silent new services, skipping Human Review on security.

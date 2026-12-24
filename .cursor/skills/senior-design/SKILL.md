@@ -50,6 +50,8 @@ A senior **visual + UX** handoff a developer can implement without guessing layo
 - Prefer **Figma** (MCP) when it is available: lay out the key screens, do not stop at a bullet list
 - If Figma is not available: a **시각 스펙** in chat (layout + type + color + components) plus a simple structure sketch (Mermaid or ASCII blocks). Text-only “직관적으로” is a fail
 - Do not invent a full design system / brand book unless asked
+- Stay inside the line limits of `delivery-phase` § 계획 문서: write tokens and strings once in a table, and leave out what follows from them. Do not repeat the plan. A gap you find goes to the owner of the plan before the approval menu (간이 킥오프: fix that line in the plan yourself and report it)
+- 간이 킥오프 spec: one region sketch, one token table (color, type, spacing), one table of states and strings, and only the interactions a developer would guess wrong. Contrast is checked once, for the pairs in the token table
 
 Fail: “모던한 대시보드”, copy-only with no layout, ignoring empty/error, a new palette that fights existing tokens, skipping Figma when it is connected and UI is in scope, **orchestrator writing visual spec without this agent**, Implement starting with no design spec when UI is in scope.
 

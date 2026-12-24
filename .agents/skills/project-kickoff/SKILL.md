@@ -123,7 +123,7 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Docume
 ### 크기 확정 (K1 직후, 같은 턴)
 
 1. 이해 요약 뒤에 한 줄로 알린다: `크기: Medium(간이 킥오프) | Large — <이유>. 바꾸려면 말씀해 주세요.`
-   - **간이 킥오프**: 화면 1–2개, 한 Phase로 끝남, 서버·로그인·DB 스키마·외부 연동 없음을 **모두** 만족.
+   - **간이 킥오프**: 화면 1–2개, 최대 3단계, 서버·로그인·DB 스키마·외부 연동 없음을 **모두** 만족. 사람이 “나눠서 만들자”고 해도 이 조건이면 간이다. “나누면 Large”라고 안내하지 않는다.
    - 하나라도 아니거나 애매하면 **Large**.
 2. `./scripts/gate.sh status`를 본다.
    - 꺼져 있고 Large → Agent가 바로 `./scripts/gate.sh on` (승인이 아니라 잠금을 거는 일이라 묻지 않는다). 그다음 K2.
@@ -132,11 +132,12 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Docume
 
 ### 간이 킥오프 (Medium)
 
-1. `delivery-phase` Medium 에이전트로 **짧은 설계+Plan 한 파일** `.cursor/plans/<short-name>.md`를 만든다: 목표·In/Out, 화면과 흐름, 저장 데이터, **제안 Stack**(추천 조합과 이유, 대안 한 줄. 사람이 말한 언어가 있으면 그것), 파일·순서, 테스트, 직접 확인 가이드 초안. 화면이 있으면 `senior-design` 짧은 스펙 포함. K2 설계 파일·K3·K4를 따로 만들지 않는다.
+1. `senior-pm`이 **짧은 설계+Plan 한 파일** `.cursor/plans/<short-name>.md`를 혼자 쓴다. 조사할 코드가 없으니 `senior-architect`는 띄우지 않는다. 물을 것이 없으면 이해 요약과 한 번에 쓴다. 색·글자·간격은 `senior-design`의 화면 스펙에만 쓰고, 디자인이 찾은 빈 곳(수용 기준·테스트 표 포함)은 디자인이 같은 파일의 그 줄을 바로 고친 뒤 무엇을 고쳤는지 알린다. 이것 때문에 `senior-pm`을 다시 띄우지 않는다. 사람만 정할 수 있는 것은 메뉴 위에 묻는다. 상한과 승인 전 확인: `delivery-phase` § 계획 문서. 내용: 목표·In/Out, 화면과 흐름, 저장 데이터, **제안 Stack**(추천 조합과 이유, 대안 한 줄. 사람이 말한 언어가 있으면 그것), 파일·순서, 테스트, 직접 확인 가이드 초안. **화면 스펙 시점:** 화면 2개면 승인 전에 `senior-design` 짧은 스펙을 붙인다. **화면 1개면 승인 뒤로 미룬다**: 계획에는 배치 그림(ASCII)과 분위기 한 줄만 넣어 묻고, 승인받으면 `senior-design`이 같은 파일에 스펙을 쓴 다음 구현한다. 스펙을 쓰다가 승인한 동작을 바꿔야 하면 멈추고 묻는다. K2 설계 파일·K3·K4를 따로 만들지 않는다.
 2. **한눈 그림** + **지금 볼 곳** 뒤에 묻는다 (승인 1회): `1. 이대로 만들기` / `2. 수정` / `3. 보류` / `4. Large로 나눠서 진행`.
    - 4 → `./scripts/gate.sh on` 후 K2. 이 파일 내용을 설계 초안의 입력으로 쓴다.
 3. 승인 = 제안 Stack도 확정. 다시 묻지 않고 `docs/architecture.md`에 적은 뒤 → 구현 → 검증(`senior-qa` ∥ `senior-security` 1회) → 결과 확인 1회. `docs/product.md`·`docs/architecture.md`·README는 구현과 함께 짧게 채운다.
-4. 도중에 서버·로그인·스키마나 두 번째 Phase가 필요해지면 멈추고 `크기 올림`을 묻는다.
+4. **여러 단계로 나눌 때:** 이 계획은 **첫 단계만** 자세히 쓴다. 다음 단계는 `다음 단계` 절에 한 줄씩 쓰고(사람이 한 단계로 묶은 기능은 더 쪼개지 않는다), 첫 단계에서 미리 정해야 하는 것(저장 형식 등)만 덧붙인다. 첫 단계가 통과하고 사람이 커밋한 뒤 “다음”이라고 하면, 다음 단계를 이미 있는 앱의 **기능 추가**(`delivery-phase` Medium)로 시작한다. 결과 메뉴에서 통과를 고르면 `커밋한 뒤 “다음”이라고 하시면 <다음 단계>를 계획합니다`를 한 줄로 알린다. 게이트는 켜지 않는다.
+5. 도중에 서버·로그인·스키마가 필요해지거나 단계가 3개를 넘으면 멈추고 `크기 올림`을 묻는다.
 
 ### K2 Design (Large)
 
@@ -144,13 +145,14 @@ K4 option 1 → `./scripts/gate.sh approve-plan` then Phase 1 Explore → Docume
 2. Create `.cursor/plans/<short-name>-design.md` from `.cursor/plans/_design-template.md` from specialist output.  
    **Stack:** if the human already named languages, copy them (no alternative). Otherwise fill 추천 and 대안 with reason, downside and cost/deploy difference. The human picks one in the menu below; nothing is final before that.
 3. Do **not** write Phase Plan (`_template.md`) or fill `docs/` yet.
+   **메뉴를 내기 전에** (`delivery-phase` § 계획 문서): 검토에서 나온 빈 곳을 파일에 반영하고, 추천 조합의 전제를 확인하고, 줄 수를 맞춘다. 조합 때문에 생기는 데이터·보안 위험은 비교표의 단점에도 쓴다.
 4. End with the **한눈 그림**, then **지금 볼 곳** (path + how to open), then:
 
    AskQuestion prompt: `바로 위 한눈 그림(이 답변에 그린 Mermaid)과, 에디터에서 .cursor/plans/<short-name>-design.md 를 연 뒤 어떻게 할까요?`
 
-   1. 추천 조합(<이름>)으로 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요  
+   1. 추천 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체 계획 초안까지 진행해 주세요  
       → 설계 파일 Stack에 확정 표시, `./scripts/gate.sh approve-design`, then K3 and K4 Draft  
-   2. 대안 조합(<이름>)으로 설계를 합의하고, 문서화와 Phase Plan 초안까지 진행해 주세요  
+   2. 대안 조합(<이름>)으로 설계를 합의하고, 문서 정리와 전체 계획 초안까지 진행해 주세요  
       → 설계 파일의 Stack과 그에 따라 달라지는 구조를 대안으로 고친 뒤 1과 같다  
    3. 설계 내용을 수정해 주세요 (문서화는 아직 하지 않음)  
    4. 지금은 보류할게요  

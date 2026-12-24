@@ -58,7 +58,7 @@
 | Phase Plan | 필수 기능을 Delivery Phase 1…N으로 분할 | 킥오프 K4 |
 | Phase 상세 Plan | 해당 Phase를 **어떻게** 구현할지 (6단계 중 3번) | 각 Phase |
 
-작은 새 제품은 K1 뒤에 **간이 킥오프**(설계+Plan 한 번에 승인)로 간다. 기준: `delivery-phase` § Task size.
+작은 새 제품은 K1 뒤에 **간이 킥오프**(설계+Plan 한 번에 승인)로 간다. 최대 3단계로 나눠 만들 때도 같고, 다음 단계는 하나씩 기능 추가로 한다. 기준: `delivery-phase` § Task size.
 
 ## 표준 흐름
 
